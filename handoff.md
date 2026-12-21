@@ -61,3 +61,80 @@
 - สำเนาทั้งสองคืน **7,022 คีย์ Resources** ตรงทุกตัวอักษร (แก้ 6,930 paths รวม MP3 ที่มีช่องว่างท้ายชื่อ) ไม่มี path เกิน ตรวจ asset และ `.meta` **14,044 ไฟล์ต่อรอบ** ว่า bytes และ GUID ตรงกับ raw ทั้งหมด
 - `g2b.json` ใน `reports/phase2-g2b-20261221-repaired/` ให้ **PASS** ครบทั้ง 4 เกณฑ์: 51 ฉากตามลำดับ, **3,505/3,505** วัตถุในกราฟตัวอย่างและไม่มีปัญหา pointer ที่ตรวจ, Resources ตรงครบ และผลสองรอบเทียบเท่ากัน (10,749 ไฟล์ตรงทุกไบต์ อีก 11,953 ต่างเฉพาะ GUID/เวลา `.meta`) เทสต์เฟส 1–2 ผ่าน **16 กรณี** เก็บ raw exports และสำเนา `repaired-a`/`repaired-b` ในเครื่องเท่านั้น
 - **ถัดไป (เฟส 3):** ตรวจ import/compile ใน Unity 6, shader แบบ Dummy, การโหลดคีย์ขณะรัน และ Resources prefab นอกกราฟตัวอย่าง 1 ไฟล์ที่พบ local file ID ซ้ำ ยังไม่เปิด Editor, ไม่สร้าง `convert.sh` และไม่ build APK ชุดนี้เผยแพร่เฉพาะเครื่องมือและเอกสารตามการอนุญาตเมื่อจบเฟส
+
+## 2026-12-21 15:09 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: เริ่ม preflight แต่ติดไลเซนส์
+
+- ยืนยันว่ามี Unity `6000.3.28f1` และ uGUI `2.0.0` ในเครื่อง ทดลองสร้างโปรเจกต์เปล่าด้วย batch ทั้งแบบแยกเครือข่ายและแบบปกติ ทั้งสองรอบหยุดที่ exit 198: `No valid Unity Editor license found` ไม่ได้ import โปรเจกต์เกมหรือเปิดใช้ไลเซนส์แทนผู้ใช้ เก็บ log ใน `.work/phase3-20261221T1506/`
+- ตรวจ Resources prefab ที่ ID ซ้ำโดยเทียบลำดับและโครงสร้าง **157 GameObjects** กับต้นฉบับ พบว่าเป็น MonoBehaviour คนละตัวและมีเจ้าของคนละตัว สคริปต์ของทั้งคู่เป็น null อยู่ตั้งแต่ต้นฉบับ เพิ่ม `tools/phase3/repair_prefab.py` เพื่อแก้เฉพาะ ID ของตัวหนึ่งและ pointer บนเจ้าของ สร้าง overlay แยกสำหรับทั้งสองรอบ ยืนยัน **571 เอกสาร YAML มี ID ไม่ซ้ำ** และ `.meta` คงเดิมทุกไบต์ เทสต์รวมเฟส 1–3 ผ่าน **18 กรณี**
+- **ถัดไป:** ให้ผู้ใช้เปิดใช้งานไลเซนส์ Unity ก่อน จากนั้นรัน batch โปรเจกต์เปล่าซ้ำ ตรวจสคริปต์ที่อาจทำงานใน Edit Mode (พบ marker 8 ไฟล์) และ DLL ก่อน import โดยใช้ overlay กับสำเนาใหม่ G3 ยังไม่ผ่าน จึงไม่ commit/push หรือเริ่ม build APK
+
+## 2026-12-21 15:24 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: ไลเซนส์และการนำเข้าเฉพาะข้อมูลผ่าน
+
+- หลังผู้ใช้เปิดไลเซนส์ Unity `6000.3.28f1` สร้างโปรเจกต์เปล่าแบบ batch ใน network namespace ที่มีเฉพาะ loopback ได้ (exit 0) ยืนยัน Built-in Render Pipeline และ legacy Input Manager; สำเนาสำหรับทดสอบ resolve uGUI `2.0.0` ตามที่กำหนด
+- เพิ่ม `prepare_asset_probe.py` และ `AssetProbe.cs`: นำเข้า asset และ `.meta` **21,748 ไฟล์** จากสำเนาและ prefab overlay โดยไม่คัดลอก `.cs`/`.dll` ของเกมทั้ง **547 ไฟล์** การนำเข้าและเครื่องมือตรวจใน Editor จบด้วย exit 0 เทสต์เฟส 1–3 ผ่าน **20 กรณี**
+- Unity AssetDatabase ยืนยัน path และ GUID เดิมของ **7,022/7,022 Resources** และ **51/51 ไฟล์ฉาก** เปิด prefab ที่แก้แล้วได้ **157 GameObjects** และ `Resources.Load<AudioClip>` ใน Editor คืน asset ที่ถูกต้องจากคีย์ MP3 ที่ลงท้ายด้วยช่องว่าง หลักฐานส่วนตัวอยู่ใน `.work/phase3-20261221T1513/asset-probe-verified.json` และ log แยกของ template, import, audit
+- **ถัดไป:** ตรวจสคริปต์และ DLL ก่อนนำเข้าโค้ดเกม วัด compiler errors ของเกมแยกจากตัวตรวจ Editor แล้วค่อยทดสอบลำดับฉาก, runtime loads, shader และ Play Mode ยังไม่ผ่าน G3 และไม่ commit/push หรือ build APK
+
+## 2026-12-21 15:34 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: คอมไพล์โค้ดเกมนอก Editor ผ่าน 2/3 assemblies
+
+- เพิ่ม `compile_probe.py` และ `LegacySyntax.cs` ใช้ Roslyn ของ Unity 6 กับกรอบอ้างอิงของ Editor และ metadata จากปลั๊กอินต้นฉบับใน network namespace แยก ไม่โหลด DLL หรือรันโค้ดเกม วัด baseline จาก **539 ไฟล์**: UnityScript 6 errors, firstpass 29, assembly หลัก 7 (รอบแรก assembly หลักอ้าง firstpass ต้นฉบับเพื่อเก็บ diagnostics) พอแก้ explicit interface แล้ว compiler จึงรายงานข้อผิดพลาดในเมธอดเพิ่ม
+- ใช้กฎที่ตรวจ syntax/สัญลักษณ์แก้ **173 จุดใน 34 ไฟล์** บน overlay เท่านั้น รวม alias component/camera 134 จุด, namespace ของ NavMesh, `AssetBundle.LoadFromMemoryAsync` และหยุดคัดลอก collider option ที่ [PhysX รุ่นใหม่ไม่ให้เปิดปิดแล้ว](https://docs.unity3d.com/540/Documentation/Manual/UpgradeGuide5-Physics.html) ยังไม่พิสูจน์พฤติกรรมฟิสิกส์หรือการโหลด bundle เก่า
+- ผลทั้งสอง export ตรงกัน: `Assembly-UnityScript` และ `Assembly-CSharp-firstpass` **คอมไพล์ผ่าน** ส่วน `Assembly-CSharp` อ้าง firstpass ที่คอมไพล์ใหม่แล้วและยังพบ **5 errors ในรอบนี้**: `GUIText` 3 จุดในโค้ดตัวอย่าง และ overload `Authenticate` สองจุดใน Google Play Games ตรวจ overlay ทั้ง 34 ไฟล์ตรงทุกไบต์ และเทสต์เฟส 1–3 ผ่าน **22 กรณี** หลักฐานส่วนตัวใน `.work/phase3-20261221T1526-final/compile-probe.json` และรอบ `-repeat`
+- REA ยืนยันปลั๊กอิน 6 ตัวจาก staging เป็น managed IL แต่ `UnishareSocketLib.dll` ยังมี `32-bit-required` ทั้งต้นฉบับและ export จึงยังไม่ถือว่าใช้ได้บน ARM64 ส่วน `NotImplementedException` ที่พบมี call อยู่ใน DLL ต้นฉบับ ไม่ได้ลบหรือแทนด้วย stub ตรวจชื่อและ pointer ของตัวอย่าง `GUIText` ไม่พบผู้ใช้ในหลักฐาน static ที่ตรวจ แต่ยังไม่ตัดออก
+- **ถัดไป:** ตรวจการใช้งานตัวอย่างและย้าย overload ของ Play Games โดยคงผล auth จริง แล้วคอมไพล์ใหม่เพื่อดูข้อผิดพลาดถัดไป ก่อนนำเข้าโค้ดและทดสอบ Play Mode ยังไม่ผ่าน G3 จึงไม่ commit/push หรือ build APK
+
+## 2026-12-21 16:12 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: เหลือข้อผิดพลาดคอมไพล์ 1 จุด
+
+- แก้ 5 จุดที่ขวางการตรวจตัวเมธอดแล้ว: เก็บสคริปต์ตัวอย่างทั้งสามไว้และย้าย field `GUIText` เป็น `UnityEngine.UI.Text` โดยคงชื่อ field; overload ของ Play Games ส่งผลจาก callback เดิม ทดสอบด้วย backend จำลองว่าผลสำเร็จ/ล้มเหลวส่งต่อเมื่อ callback เดิมทำงานและส่ง `null` ต่อได้โดยไม่เปลี่ยนพฤติกรรม ยังไม่ได้ทดสอบ UI หรือล็อกอินจริง
+- เมื่อผ่าน 5 จุดแรก Roslyn รายงาน **613 errors** เพิ่มจากตัวเมธอด แก้ด้วยการตรวจสัญลักษณ์ `Logger` 334 จุด, API Unity ที่เลิกใช้ 143 จุด และ namespace `NavMeshAgent` อีก 1 จุด การแปลง assembly หลักใช้ firstpass ที่เพิ่งคอมไพล์เท่านั้น ส่วนรอบ fallback ใช้เพื่อวินิจฉัยและไม่แปลง assembly หลัก
+- สอง export ให้ overlay ตรงทุกไบต์ **73 ไฟล์ / 656 จุด** และ diagnostics ตรงกันหลังปรับ path; overlay ของสอง dependency assemblies ไม่เปลี่ยนจากรอบก่อน เทสต์เฟส 1–3 ผ่าน **23 กรณี** รายงานอยู่ใน `.work/phase3-20261221T1611-a/` และ `-b/`
+- **ติดอยู่ที่:** `Assembly-CSharp` เหลือ `CS0619` ที่ `FB.cs:101` เพราะ Unity 6 เลิกใช้ `Security.LoadAndVerifyAssembly` ไม่แก้ไฟล์นี้หรือข้ามการตรวจสอบ จึงยังไม่มี DLL หลัก ให้หา Facebook integration ที่รองรับและคงการตรวจสอบไว้ก่อนคอมไพล์ซ้ำ ยังไม่ผ่าน G3 ไม่ได้นำเข้าโค้ดเกม ไม่ build APK และไม่ commit/push
+
+## 2026-12-21 16:20 | GitHub Copilot (GPT-6.3 Astra) | เฟส 3: คอมไพล์นอก Editor ผ่านทั้ง 3 assemblies
+
+- ตามที่ผู้ใช้อนุญาตให้ใช้ dummy เพิ่มกฎใน `LegacySyntax.cs` ปิดเฉพาะ coroutine โหลด DLL ระยะไกลของ Facebook ใน overlay ตรวจทั้งสอง export แล้วว่ามีเพียงการแจ้ง error และ `yield break` ไม่โหลด DLL หรือเรียก callback สำเร็จ ส่วนอื่นของ `FB.cs` รวมถึงตัวโหลด Android และ overlay เดิม 73 ไฟล์ไม่เปลี่ยน
+- ตรวจ `.work/phase3-20261221T1619-a/` และ `-b/` ได้รายงานตรงกัน คอมไพล์ 539 ไฟล์ด้วย firstpass ที่สร้างใหม่ ได้ DLL ครบ 3 ตัว **0 errors, 249 warnings** เทสต์เฟส 3 ผ่าน 7 กรณี
+- **ถัดไป:** ตรวจ callback ใน Edit Mode และปลั๊กอิน 32 บิตก่อนนำโค้ดเข้า Editor ตรวจว่าเส้นทางเล่นไม่รอ Facebook ระยะไกล ยังไม่ผ่าน G3 จึงไม่ commit/push
+
+## 2026-12-21 16:30 | GitHub Copilot (GPT-6.2 Sol) | เฟส 3: ตัดการพึ่ง WebView สำหรับ Windows ในตัวตรวจ
+
+- REA ยืนยัน `UnishareSocketLib.dll` เป็น managed IL ที่ตั้ง `32-bit-required` (`ev_b789c89497652275be8b221ea032aab8d430d15280efef369643a924603cf20d`) ผู้ใช้ชนิดจาก DLL ใน source ที่พบมีเพียง `UniShareWindowsWebview.cs` ซึ่งเปิดโปรแกรม WebView `.exe` แยก ทั้งสอง export ไม่พบการอ้างชื่อหรือ GUID ของ bridge ในไฟล์อื่นที่ตรวจ ไม่ได้สรุปว่าครอบคลุมการอ้างแบบ dynamic ทั้งหมด
+- เพิ่ม `--without-windows-bridge` ตัดทั้ง bridge และ DLL reference เฉพาะรอบตรวจ ไม่แตะต้นฉบับและไม่แก้ flags ของ DLL สอง export คอมไพล์ **538 ไฟล์ / 3 assemblies, 0 errors, 247 warnings** ผลรายงานตรงกัน ไม่พบชื่อ bridge หรือปลั๊กอินใน DLL ที่สร้าง เทสต์เฟส 3 ผ่าน **8 กรณี** ดู `.work/phase3-20261221T1631-no-windows-a/` และ `-b/`
+- ตรวจเบื้องต้นพบ 8 declarations ที่ใช้ `ExecuteInEditMode` เช่น `SpriteRoot.Awake` เปลี่ยน `sharedMesh` นอก Play Mode ได้ จึงยังไม่เปิดฉากเกมพร้อมโค้ดใน Editor ขั้นต่อไปให้ทดสอบนำเข้าโค้ดบนโปรเจกต์ว่างแยกก่อน แล้วตรวจ runtime บนสำเนาข้อมูล ไม่บันทึกฉากต้นฉบับ ยังไม่ผ่าน G3 หรือ ARM64 runtime ไม่ commit/push
+
+## 2026-12-21 16:55 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: ตรวจฉากครบ 51 ฉาก
+
+- เพิ่ม `RunSceneAudit` ใน `tools/phase3/AssetProbe.cs` และบันทึกวิธีทำซ้ำใน README: ตั้ง build order ตาม manifest เดิม ตรวจ scene asset, root/GameObject และ missing MonoBehaviours แล้วเปิด/ปิดแต่ละฉากบนสำเนา isolated โดยไม่ save
+- Unity `6000.3.28f1` จบด้วย exit 0: **51/51 ฉาก** ตรง build-index order, **4,778 GameObjects**, **0 missing scripts**, ไม่มีฉากเกมค้าง loaded scene/prefab และ `.meta` ทั้ง **370 ไฟล์** ตรง byte-for-byte กับ assets-only project ก่อนนำเข้าโค้ด เทสต์เฟส 1–3 ผ่าน **27 กรณี**; Phase 3 ต้องตั้ง `PYTHONPATH="$PWD/tools/phase2"` เพื่อ import ตัวตรวจที่ใช้ร่วมกัน และ `git diff --check`/Python syntax check ผ่าน
+- นี่เป็นการตรวจ deserialization/Edit Mode เท่านั้น ยังไม่ได้ตรวจ serialized references, dummy shaders หรือการทำงาน Play Mode/ภาพ/เสียง/อินพุต และยังไม่ได้สร้างโปรเจกต์ใหม่ซ้ำจาก raw export สำหรับ G3 ห้ามเริ่ม build APK, commit หรือ push
+- **ถัดไป:** ทำ G3 ต่อบน disposable project ที่สร้างซ้ำได้ เริ่ม Play Mode ที่ scene 0 แล้วทดสอบ flow เมนู → Tutorial → interaction → ภายนอกบาร์/เปลี่ยนฉากจริง ใช้ display/GPU และหลักฐาน input/state/audio ตามแผน ห้ามสรุปจาก `-nographics` หรือแก้การตรวจ license/auth
+
+## 2026-12-21 17:08 | GitHub Copilot (Copilot SDK ใน VS Code) | เฟส 3: Play Mode ยังติดการเปิด Editor แบบ GUI
+
+- เพิ่ม `OpenBuildIndexZero` สำหรับเปิดฉาก index 0 โดยไม่สั่งเข้า Play Mode อัตโนมัติ และทดสอบใน Unity batch-mode: เปิด `Assets/ScenesGUI/sceneLoader.unity` ได้ exit 0; log เตือนว่า component เก่า `GUI Layer` ใน `UICamera` จะถูกถอดเมื่อมีการแก้และบันทึก จึงไม่ save ฉาก
+- ผู้ใช้อนุญาตให้ลอง GUI บนสำเนาทดลอง ใช้ network sandbox แบบ rootless; Unity GUI ออกด้วย **exit 139** ก่อนมี log ในการเปิดซ้ำ ส่วนการลอง user namespace แสดงคำเตือนว่า Editor เห็นตัวเองเป็น root จึงหยุด ไม่กด Continue; ไม่มี Play Mode, input, ภาพ หรือเสียงที่ตรวจยืนยันได้ และไม่มี Unity process ค้าง
+- ทดสอบทั้งหมดเฟส 1–3 ซ้ำผ่าน **27 กรณี**; `git diff --check` ผ่าน ไฟล์ scene/prefab/meta 370 ไฟล์ยังตรงกับ baseline ทุกไบต์ ไม่แก้ auth/license หรือแตะ emulator อ้างอิง
+- **ติดอยู่ที่:** ต้องแก้สภาพแวดล้อมการเปิด Unity GUI/License Client ให้ทำงานใน session ผู้ใช้และ network-isolated ก่อนทำ G3; log จากความพยายามหนึ่งพบ License Client พยายามใช้ `/root/.local/share` จึงยังไม่ใช่หลักฐานว่าไลเซนส์ที่ผู้ใช้เปิดใช้เสีย ยังไม่ commit/push/build APK
+
+## 2026-12-21 17:14 | GitHub Copilot (GPT-6.2 Sol) | เฟส 3: เปิดหน้าต่าง Unity ที่ฉากเริ่มต้นได้แล้ว
+
+- เปิด Unity Hub ตามคำขอและตรวจด้วย Wayland MCP พบหน้า Sign in จึงไม่แตะบัญชี แล้วเปิด Unity Editor `6000.3.28f1` โดยตรงบนสำเนาทดลอง ใช้ `unshare --map-current-user --net --keep-caps` เปิด loopback และลด capabilities ด้วย `setpriv` ก่อนเรียก Editor ไม่ใช้ `sudo` และไม่แก้ไลเซนส์
+- ยืนยันจากหน้าต่าง Editor และ `.work/phase3-20261221T1713-editor-user-netns.log` ว่าเปิด `sceneLoader` ตาม build index 0 และเชื่อม Licensing Client สำเร็จ ตรวจว่า Editor มีเพียง interface `lo` และไม่มี IPv4 route ออกภายนอก พบข้อความค้นหาแพ็กเกจไม่สำเร็จ แต่โปรเจกต์ที่นำเข้าไว้แล้วเปิดได้ บันทึกวิธีเปิดใน README
+- เปิด Editor ค้างไว้โดยยังไม่กด Play หรือ save ฉาก แฮช scene/prefab และ `.meta` ทั้ง 370 ไฟล์ยังตรงกับ baseline ครั้งถัดไปเริ่มทดสอบ Play Mode จากหน้าต่างนี้; G3 ยังไม่ผ่าน ไม่ commit/push หรือ build APK
+
+## 2026-12-21 17:21 | GitHub Copilot (GPT-6.2 Sol) | เฟส 3: Play Mode ไปถึงเมนูหลัก
+
+- เปิด Editor ใหม่ที่ build index 0 บนสำเนาทดลองเดิม ใช้ loopback-only network namespace และ bind mount โฟลเดอร์ PlayerPrefs ว่างทับ path ของโปรเจกต์เฉพาะใน mount namespace ตรวจว่าการรันสร้าง `prefs` ในโฟลเดอร์แยก ไม่ได้เปลี่ยนชื่อโปรเจกต์หรือแก้ auth/license
+- กด Play ผ่าน Wayland MCP: เกมโหลด `sceneLoader` → `Startup` → `MainMenu` เอง เห็นโลโก้และรายการเมนู แต่พื้นหลังต่างจาก baseline คลิก Tutorial สองครั้งยังอยู่ที่เมนูและไม่มี `Click Tutorial` ใน log พบ `MissingMethodException` จาก `FB.Init` ที่เรียก `Application.isWebPlayer` และ Unity ปฏิเสธคำสั่ง destroy asset จากสคริปต์ sprite เก่า ยังไม่ยืนยันว่า error ใดเป็นสาเหตุของปัญหาอินพุต
+- ออกจาก Play Mode กลับที่ `sceneLoader` โดยไม่ save ยืนยัน 370 ไฟล์ scene/prefab/meta ตรง baseline ทุกไบต์ ดู `.work/phase3-20261221T1717-playmode.log` ไม่ได้ทดสอบเสียง เล่น Tutorial หรือไปภายนอกบาร์ ขั้นต่อไปไล่ทางรับ click ของ Tutorial และแก้ runtime/ภาพที่เกี่ยวข้อง แล้วรันทดสอบจาก scene 0 ซ้ำ G3 ยังไม่ผ่าน ไม่ commit/push หรือ build APK
+
+## 2026-12-21 17:24 | GitHub Copilot (GPT-6.2 Sol) | เฟส 3: พักงานตามคำขอ
+
+- เปิด Editor ค้างไว้ใน Edit Mode ที่ `sceneLoader` บนสำเนา `.work/phase3-20261221T1645-code-import` ไม่รันหรือแก้โค้ดเพิ่ม
+- จุดเริ่มครั้งหน้า: ไล่คลิกจาก `UIManager` ถึง `MainMenu.Tutorial` โดยใช้ผลรอบ 17:21 เป็นตัวเทียบ ถ้าต้องเปิด Editor ใหม่ ให้ใช้ขั้นตอนใน [README](README.md#เริ่ม-play-mode-จาก-scene-0) พร้อม PlayerPrefs ชุดใหม่เพื่อทดสอบการเริ่มเกมครั้งแรก
+- อัปเดต 17:26: Editor ปิดแล้วด้วย exit 0 ไม่ได้เปิดกลับ ครั้งหน้าจึงต้องเปิดสำเนาทดลองใหม่ตามขั้นตอนข้างต้น
+
+## 2026-12-21 17:27 | GitHub Copilot (GPT-6.2 Sol) | เฟส 3: จุดพักงานสำหรับทำต่อบนเครื่องอื่น
+
+- ตามคำขอให้ commit/push ระหว่างเฟส ชุดนี้เผยแพร่เฉพาะเครื่องมือ เทสต์ และเอกสาร ไม่ใช่การผ่าน G3 และไม่มี APK, ไฟล์เกมที่กู้คืน หรือข้อมูลใน `.work`
+- บนเครื่องใหม่ ให้ใช้ XAPK รุ่นเดิมที่มีสิทธิ์ใช้และ Unity `6000.3.28f1` ที่เปิดใช้งานแล้ว สร้างข้อมูลและรายงานเฟส 1–2 ใหม่ตาม [README](README.md) จากนั้นทำ code import และ scene audit ในเฟส 3 ก่อนทดสอบ Play Mode จาก scene 0 รายงานและ log ของรอบเดิมอยู่บนเครื่องเดิมเท่านั้น

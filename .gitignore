@@ -22,3 +22,15 @@
 !/tools/phase2/repair_export.py
 !/tools/phase2/requirements.txt
 !/tools/phase2/test_index_assets.py
+!/tools/phase3/
+/tools/phase3/*
+!/tools/phase3/repair_prefab.py
+!/tools/phase3/prepare_asset_probe.py
+!/tools/phase3/compile_probe.py
+!/tools/phase3/LegacySyntax.cs
+!/tools/phase3/test_compile_probe.py
+!/tools/phase3/AssetProbe.cs
+!/tools/phase3/prepare_code_probe.py
+!/tools/phase3/test_prepare_code_probe.py
+!/tools/phase3/test_prepare_asset_probe.py
+!/tools/phase3/test_repair_prefab.py
