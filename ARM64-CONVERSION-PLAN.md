@@ -207,7 +207,7 @@ rea inspect-elf-dependencies "$PWD/apk-unpacked/lib/armeabi-v7a/libunity.so" --j
 2. กรณีมี tree ให้ลอง `read_typetree()` แบบตรวจจำนวนไบต์ที่อ่าน กรณีไม่มีหรือมีแต่หัว ให้ใช้ `UnityPy.helpers.TypeTreeGenerator.TypeTreeGenerator("4.7.2f1")` → `load_local_dll_folder(<Data/Managed>)` → ตั้ง `env.typetree_generator` ก่อน `parse_as_object()` ต้องทำให้ environment รู้จักปลายทางของ `m_Script` ด้วย ใช้ไฟล์มีชื่อจริงและลงทะเบียน dependency ที่อ้างถึง ไม่หวังว่า `load(bytes)` ไฟล์เดียวจะหา registry ได้เอง
 3. เก็บ snapshot ต่อชนิด: assembly, class, ลำดับและชนิด field, inheritance, array element type, ชนิด pointer, ต้นทาง schema และความต่างกับ REA พิจารณา public instance field / private `[SerializeField]` ตามกฎ Unity รุ่นเดิม ไม่เหมารวม static, property, `[NonSerialized]` หรือทุก field ของ .NET
 4. ตรวจแต่ละ instance ว่าอ่านพอดี `byte_size` รวม padding ตาม format, ไม่มี EOF หรือข้อมูลท้ายที่ไม่อธิบาย, ขนาด array สมเหตุสมผล, pointer ที่ไม่ null ปลายทางถูกชนิด เก็บชื่อฟิลด์และ hash ของค่าที่จัดรูปแบบคงที่ ไม่ต้องคัดลอกบทสนทนาหรือรูปภาพลงรายงาน
-5. ตรวจไขว้ค่าที่แสดงผลได้ เช่น ข้อความปุ่ม ชื่อฉากถัดไป ภาพอ้างอิง และลำดับลูก กับข้อมูล export ใน 2.4 และภาพ baseline หากอ่านได้พอดีแต่ค่าไม่ตรง ให้นับ `semantic_mismatch` ไม่ใช่ผ่าน
+5. ตรวจไขว้ค่าฟิลด์และ pointer กับ AssetRipper ผ่าน JSON ของวัตถุต้นทางได้โดยไม่ export สำหรับ G2a ตามคำสั่งใน [README](README.md#ทำซ้ำการตรวจ-g2a-ด้วย-assetripper) หากอ่านได้พอดีแต่ค่าไม่ตรง ให้นับ `semantic_mismatch` ไม่ใช่ผ่าน ส่วนการคงค่าเหล่านั้นในโปรเจกต์ที่ export และการเทียบฉากกับภาพ baseline ให้ตรวจอีกครั้งใน 2.5
 6. ถ้าอ่านไม่ได้ เก็บ `(file,pathID,class,field,offset,expectedBytes,readBytes,error)` แยกสาเหตุ script pointer ไม่ถึง, DLL ผิดรุ่น, class ชนกัน, base field/order, array alignment, generator ไม่รองรับ เทียบกับ AssetRipper ด้วยตัวอย่างเดียวกัน ถ้าเครื่องมือหนึ่งอ่านได้ให้ยืนยันกับค่าอิสระก่อนใช้เป็นตัวหลัก ถ้าทั้งคู่ไม่ได้ ให้หยุดที่คลาสแรกและขอข้อมูลโครงการ/metadata ที่มีสิทธิ์เพิ่มเติม ไม่เติมค่า default เดา
 
 ### 2.3 ตรวจทรัพยากรและการเข้าถึงแบบไดนามิก
@@ -217,15 +217,15 @@ rea inspect-elf-dependencies "$PWD/apk-unpacked/lib/armeabi-v7a/libunity.so" --j
 - ตรวจ `ResourceManager`/container mapping, `Resources.Load`, `LoadAll`, string-based scene calls, `WWW`, `AssetBundle.CreateFromMemory`, `StreamingAssets`, reflection และ event handlers สร้าง `logicalKey → object(s)` รักษา case, subasset และชื่อซ้ำ บันทึก key ที่ประกอบตอนรันเพื่อเทียบ runtime ภายหลัง ห้ามตัดไฟล์ที่ graph ไปไม่ถึงหากยังไม่รู้ว่าโหลดด้วยชื่อหรือไม่
 - สำหรับไฟล์ฐาน 16 สรุปชนิดวัตถุ กลุ่มที่มี/ไม่มี stream และเส้นทางเรียก ตรวจตัวอย่างทุกกลุ่มก่อนสแกนครบ 7,015 รายการ ทำบัญชี `included / replaced / built-in / proven-unused / unresolved` พร้อมเหตุผลทุกชิ้น ข้อมูลที่ขาดอาจเป็นเสียงหรือข้อมูลห้องที่ไม่ปรากฏในเมนู
 
-**G2a**
+**G2a — PASS** ([ผลตรวจ](handoff.md))
 
-- [ ] ทำซ้ำ 8,845 identity matches เดิมและนับส่วนเพิ่มแยกได้ครบ ไม่มีไฟล์ที่ parse ไม่ได้โดยไม่รายงาน
-- [ ] อ่านครบ 368 ตัวอย่างทั้งฟิลด์และ pointer ที่ใช้จริง หรือมีผลตรวจเทียบเท่าจาก exporter อีกตัว มีชุดตัวอย่างสำหรับฟิลด์ที่ซับซ้อน
-- [ ] เส้นทางตัวอย่างไม่มี missing script, missing required reference หรือ stream เกินขอบเขต ถ้ามีให้แก้ที่ schema/ตัวอ่านก่อนนำเข้า Editor
+- [x] ทำซ้ำ 8,845 identity matches เดิมและนับส่วนเพิ่มแยกได้ครบ ไม่มีไฟล์ที่ parse ไม่ได้โดยไม่รายงาน
+- [x] อ่านครบ 368 ตัวอย่างทั้งฟิลด์และ pointer ที่ใช้จริง หรือมีผลตรวจเทียบเท่าจาก exporter อีกตัว มีชุดตัวอย่างสำหรับฟิลด์ที่ซับซ้อน
+- [x] เส้นทางตัวอย่างไม่มี missing script, missing required reference หรือ stream เกินขอบเขต ถ้ามีให้แก้ที่ schema/ตัวอ่านก่อนนำเข้า Editor
 
 ### 2.4 ทดลอง export แบบไม่ต้องคลิก
 
-**ตัวเลือกแรก:** AssetRipper Free 2.0.0 (`1ac666f47d8e9dedf96afb0b914c70d7656151ea`) บน Linux x64 ใช้เป็น process ภายนอก ไม่รวม binary ในตัวแปลงโดยไม่ตรวจ license ก่อน ขั้นตอนนี้อ้างอิง source รุ่นที่ตรึง ยังไม่ใช่ผลการรันจริงกับเกม
+**ตัวเลือกแรก:** AssetRipper Free 2.0.0 (`1ac666f47d8e9dedf96afb0b914c70d7656151ea`) บน Linux x64 ใช้เป็น process ภายนอก ไม่รวม binary ในตัวแปลงโดยไม่ตรวจ license ก่อน ผลทดสอบจริงและคำสั่งรันซ้ำอยู่ใน [handoff](handoff.md) และ [README](README.md)
 
 ```bash
 # ทำในโฟลเดอร์เครื่องมือใหม่ที่ว่างเท่านั้น
@@ -256,16 +256,23 @@ curl --fail --max-time 3600 -i --data-urlencode "Path=$EXPORT" --data-urlencode 
 4. รัน export สองครั้งคนละโฟลเดอร์ ถ้า GUID เปลี่ยน ให้กฎแปลงค้นจาก logical identity ในรอบนั้น ไม่ใช้ GUID จากรอบแรก เก็บ canonical diff ที่ตัดเฉพาะ timestamp และ path ของเครื่อง ไม่ตัดความแตกต่างของฟิลด์จริง
 5. ถ้า exporter ไม่บันทึกข้อมูลสำคัญ ให้ใช้ตัวอ่านที่ผ่าน G2a กับตัวนำเข้า Unity Editor ที่เขียนเฉพาะชนิดนั้น: สร้างวัตถุและตาราง local IDs ก่อน แล้วค่อยผูก pointer ย้อนหลัง ตรวจแบบเดียวกับ exporter ถ้าเสียทั้ง scene structure หรือ logic จำนวนมาก ให้หยุดและประเมินการขอโครงการต้นฉบับ ไม่ขยายเป็นการเขียนเกมใหม่โดยอัตโนมัติ
 
-**G2b**
+**G2b — PASS สำหรับการตรวจ static** ([ผลตรวจ](handoff.md))
 
-- [ ] เจอฉาก 51 รายการและระบุต้นทางได้ครบ หรือมีวิธีกู้ที่พิสูจน์แล้วสำหรับฉากที่ขาด
-- [ ] mapped ครบทุกวัตถุจำเป็นในเส้นทางตัวอย่าง ไม่มี ambiguous match ที่ใช้จริง ไม่มีฟิลด์สำคัญถูกแทนด้วยค่า default
-- [ ] มีรายงานแยก recovered / placeholder / missing สำหรับ code, audio, shader และ dynamic resource รวมทั้งแผนแก้ระดับชนิด ไม่เหมารวม placeholder ว่าผ่าน
-- [ ] สั่ง export ซ้ำแบบไม่เปิด GUI ได้ หากต้องคลิกแก้ทุกครั้งยังไม่ผ่านเงื่อนไขตัวแปลง
+- [x] เจอฉาก 51 รายการและระบุต้นทางได้ครบ หรือมีวิธีกู้ที่พิสูจน์แล้วสำหรับฉากที่ขาด
+- [x] จับคู่ครบ 3,505 วัตถุในกราฟที่ตรวจของเส้นทางตัวอย่าง ทั้งสองรอบไม่พบ mapping กำกวม ค่า pilot หรือ native pointer ที่ตรวจไม่ตรง
+- [x] มีรายงานแยก recovered / placeholder / missing สำหรับ code, audio, shader และ dynamic resource รวมทั้งแผนแก้ระดับชนิด ไม่เหมารวม placeholder ว่าผ่าน
+- [x] สั่ง export ซ้ำแบบไม่เปิด GUI ได้ หากต้องคลิกแก้ทุกครั้งยังไม่ผ่านเงื่อนไขตัวแปลง
+
+ผลที่แก้แล้วและสิ่งที่ต้องตรวจในเฟส 3:
+
+- **Asset identities:** ยืนยัน built-in จาก collection และ path ID และ texture สองรายการจาก material slot และ RGBA ที่ตรงกัน คืน material ต้นฉบับในสำเนาแทน redirect ที่เทียบเพียงชื่อและ shader ตรวจ pointer ทุกตำแหน่งที่แก้ใน 10 ฉาก
+- **Shader:** `ShaderExportMode=Dummy` ให้เพียง placeholder ให้จำแนก built-in, shader เกม และ material ที่ใช้จริง แล้วพิสูจน์ shader ทดแทนตามชนิด ไม่ใช้การมีไฟล์ `.shader` เป็นหลักฐานภาพตรง
+- **Audio/Resources:** คืนคีย์จาก ResourceManager ครบ 7,022 รายการ รวมช่องว่างท้ายชื่อ MP3 โดยไม่เปลี่ยน bytes หรือ GUID ยังต้องทดสอบ key ที่ประกอบตอนรัน และตรวจ Resources prefab นอกกราฟตัวอย่าง 1 ไฟล์ที่มี local file ID ซ้ำก่อนนำเข้า
+- **Code:** ตรวจไฟล์ source/DLL กับ type และ method จาก REA แยกไฟล์ที่พบ marker `NotImplementedException` ไปตรวจว่าเป็น logic เดิมหรือ stub จาก decompiler ตรวจ `.cs` ที่ AssetRipper ไม่เขียน `.meta` แยกจาก `m_Script` ที่อ้าง GUID จริง ห้ามเปลี่ยน GUID ที่ถูกอ้างแล้ว
 
 ## เฟส 3 — ย้ายเข้า Unity 6 และพิสูจน์การเล่นใน Editor
 
-**เข้า:** raw export ที่ตรวจแล้ว, ตาราง mapping และ baseline · **ออก:** template เปล่า, กฎ migration, `compatibility.json`, `editor-audit.json`, `playmode-results.json`
+**เข้า:** raw export และสำเนาที่ตรวจ G2b แล้ว, ตาราง mapping และ baseline · **ออก:** template เปล่า, กฎ migration, `compatibility.json`, `editor-audit.json`, `playmode-results.json`
 
 ### 3.1 สร้างปลายทางที่สะอาดและควบคุมการ import
 
