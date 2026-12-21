@@ -14,3 +14,16 @@
 - **ช่องว่าง:** พบ serialized files ไม่มีนามสกุลอีก 7,015 ไฟล์นอกยอด 8,845 และ `.resS` 6,868 ไฟล์ ยังต้องตรวจชนิดวัตถุและช่วงข้อมูลจริง มี Unity 6000.3.28f1 แต่ยังไม่มี Android Build Support ยังไม่เคยทดลอง AssetRipper กับเกมนี้ และ venv ชั่วคราวถูกลบแล้ว
 - **ถัดไปเมื่อได้รับคำสั่งพัฒนา:** ทำข้อ 1.1–1.4 เพื่อปิด G1 แล้ว 2.1–2.3 ทำ index เพิ่มและพิสูจน์ serialized fields ของ 50 คลาส/368 instances ก่อนตัดสินใจ G2a อย่าเริ่ม `convert.sh` ก่อนเฟส 6
 - **ตรวจรับเอกสาร:** เชื่อม `origin` กับ `arayaphong/larry-arm64-converter` บน `main` ตรวจ staged diff และลิงก์ใน repo ผ่าน พบเฉพาะ 5 ไฟล์ข้อความ ไม่พบรูปแบบ credential ทั่วไป ทดสอบว่า Git ละเว้น XAPK, ข้อมูลแตกไฟล์, หลักฐานดิบ, build และ keystore แล้ว
+
+## 2026-12-21 13:36 | GitHub Copilot (gpt-6.2-sol) | เฟส 1 ผ่าน G1
+
+- **ต้นฉบับและบัญชีไฟล์:** เพิ่มตัวตรวจ `tools/phase1/audit_input.py`, dependencies และ tests ตรวจ SHA-256 ของ XAPK ก่อน/หลัง รวม APK/OBB ภายใน, manifest ทั้งสองชั้น, CRC และจำนวนไบต์ครบ 15,082 รายการ (4 XAPK + 273 APK + 14,805 OBB) ไม่พบ path ชน สรุป 7,117 Unity containers, 50 กลุ่ม split รวมฝั่ง APK และ 51 ฉากจาก BuildSettings ตรวจ hash ของไฟล์ staging ซ้ำทั้งไฟล์ตรงและชิ้นส่วนหลังรวม
+- **REA / เครื่องมือ:** ยืนยัน runtime เดิมทั้ง 6 ไลบรารีเป็น ELF32, `libunity` ทั้งสอง ABI พึ่ง `libmain`/`libmono`, scripts หลักสามชุดเป็น AnyCPU ตรวจ TypeDef/MethodDef ได้ครบตามเดิม ไม่พบ P/Invoke ตรงในชุดที่ตรวจรอบนี้ (ไม่ครอบคลุม JNI) ตั้ง `.venv` ด้วย UnityPy 1.25.2 + TypeTreeGeneratorAPI 0.0.10 และเริ่ม generator ได้ แต่ยังไม่ได้อ่าน custom fields; Android Build Support ยังไม่ได้ติดตั้ง
+- **Baseline:** APK และ OBB ที่ติดตั้งบน `Larry_API_29_x86` ตรง SHA-256 กับต้นฉบับ ยืนยัน cold process launch ถึงเมนูและแตะ Tutorial เห็นฉากหน้าบาร์ (เกมติดตั้งอยู่ก่อนแล้ว) ไม่ล้างข้อมูล/ไม่แก้สิทธิ์ เสียง การเดินต่อ เซฟ/โหลด ติดตั้งใหม่ ออฟไลน์ และเล่นจนจบยัง `NOT_TESTED`
+- **หลักฐานในเครื่อง:** `reports/phase1-20261221T1331/` มี `input.json`, `inventory.json`, `scenes.json`, `environment.json`, `baseline/`, `rea/` ข้อมูลพร้อมอ่านต่ออยู่ใน `.work/phase1-20261221T1331/data/assets/bin/Data/` ไม่ใช้ผลแตกไฟล์เก่าในการสร้าง staging และไม่เปิดให้ Git ติดตามรายงาน เกม หรือ venv
+- **ทดสอบ:** ผ่าน 3 กรณี (path และ symlink, CRC ผิด, ลำดับและขนาด split) รันตรวจ XAPK ซ้ำในพื้นที่งานใหม่ได้ `input.json`, `inventory.json` และ `scenes.json` เหมือนเดิมทุกไบต์ งานเฟสนี้ยังไม่ commit/push
+- **ถัดไป:** เฟส 2 ข้อ 2.1–2.3 ทำ index ไฟล์ชื่อฐาน 16 และตรวจ serialized fields, object references และ stream กับ 50 คลาส/368 instances ก่อนตัดสินใจ G2a ยังไม่มี `convert.sh` หรือ ARM64 build
+
+## 2026-12-21 13:39 | GitHub Copilot (gpt-6.2-sol)
+
+- จัดชุดเครื่องมือตรวจและเอกสารเฟส 1 สำหรับ commit/push ไป `origin/main` ตามที่ผู้ใช้อนุมัติ เก็บ XAPK, staging, venv และหลักฐานดิบไว้เฉพาะในเครื่อง ไม่เริ่มเฟส 2

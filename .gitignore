@@ -1,7 +1,14 @@
-# Documentation phase: keep all local inputs, exports, credentials and builds private.
+# Allow only project-authored files; keep inputs, evidence and builds local.
 /*
 !/.gitignore
 !/AGENTS.md
 !/ARM64-CONVERSION-PLAN.md
 !/README.md
 !/handoff.md
+!/tools/
+/tools/*
+!/tools/phase1/
+/tools/phase1/*
+!/tools/phase1/audit_input.py
+!/tools/phase1/requirements.txt
+!/tools/phase1/test_audit_input.py
