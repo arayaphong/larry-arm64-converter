@@ -1,0 +1,7 @@
+# Documentation phase: keep all local inputs, exports, credentials and builds private.
+/*
+!/.gitignore
+!/AGENTS.md
+!/ARM64-CONVERSION-PLAN.md
+!/README.md
+!/handoff.md
