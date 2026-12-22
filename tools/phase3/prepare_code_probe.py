@@ -12,6 +12,7 @@ from compile_probe import (
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
     migration_sources, source_inventory,
 )
+from player_assets import install_player_assets, read_icon
 from social_assets import clean_assets
 from social_scenes import HEADER as UNITY_HEADER, clean_scenes
 from shader_repair import repair_shaders
@@ -225,7 +226,7 @@ def check_removed_services(assets, removed):
             raise ValueError(f"removed GUID referenced by {relative}")
 
 
-def prepare(source_project, export, syntax_overlay, out):
+def prepare(source_project, export, syntax_overlay, out, *, xapk=None):
     source_project, export, syntax_overlay = (
         path.resolve(strict=True) for path in (source_project, export, syntax_overlay)
     )
@@ -342,8 +343,8 @@ def prepare(source_project, export, syntax_overlay, out):
         changed = clean_scenes(assets, removed)
         plan["cleanedScenesAndPrefabs"] = sorted(map(str, changed))
         shutil.copy2(editor_probe, staging / "Assets/Editor/AssetProbe.cs")
-        for script in ("NavigationAudit.cs", "PlayerSplash.cs"):
-            shutil.copy2(Path(__file__).with_name(script), assets / "Editor" / script)
+        shutil.copy2(Path(__file__).with_name("NavigationAudit.cs"), assets / "Editor/NavigationAudit.cs")
+        install_player_assets(assets, read_icon(assets, xapk))
         (staging / navigation).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(__file__).with_name(navigation.name), staging / navigation)
         for relative, chosen, meta in source_plan:
@@ -382,7 +383,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("source-project", "export", "syntax-overlay", "out"):
         parser.add_argument("--" + arg, required=True, type=Path)
+    parser.add_argument("--xapk", type=Path, help="original Larry XAPK for the launcher icon")
     args = parser.parse_args()
-    result = prepare(args.source_project, args.export, args.syntax_overlay, args.out)
+    result = prepare(args.source_project, args.export, args.syntax_overlay, args.out, xapk=args.xapk)
     print(f"Prepared private Unity code-import project: {result['sourceFileCount']} C# sources, "
           f"{len(result['plugins'])} compatible plugin references, no scenes.")

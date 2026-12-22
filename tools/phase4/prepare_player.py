@@ -4,6 +4,10 @@ from collections import Counter
 import re
 from pathlib import Path
 import shutil
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase3"))
+from player_assets import install_player_assets, read_icon
 
 
 def replace(text, old, new, count=1):
@@ -106,7 +110,7 @@ def clean_scenes(source):
     return scenes
 
 
-def prepare(source, out, trial):
+def prepare(source, out, trial, *, xapk=None):
     source = source.resolve(strict=True)
     out = out.resolve()
     if out.exists() or out.is_relative_to(source) or (source / "Library").exists():
@@ -123,10 +127,10 @@ def prepare(source, out, trial):
         rules[scripts / "GameManager.cs"] = trial_boundary
     edits = {path: transform((source / path).read_text()) for path, transform in rules.items()}
     scenes = clean_scenes(source)
+    icon = read_icon(source / "Assets", xapk)
     shutil.copytree(source, out)
-    # Refresh the shared Editor hook even when staging a G3 export made before it existed.
-    splash = Path(__file__).resolve().parents[1] / "phase3/PlayerSplash.cs"
-    shutil.copy2(splash, out / "Assets/Editor/PlayerSplash.cs")
+    # Also update G3 exports made before the shared player hooks were added.
+    install_player_assets(out / "Assets", icon)
     for path, data in scenes.items():
         (out / path).write_bytes(data)
     for path, text in edits.items():
@@ -138,5 +142,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--trial", action="store_true", help="return to the menu at the end of the sample")
+    parser.add_argument("--xapk", type=Path, help="original Larry XAPK for the launcher icon")
     args = parser.parse_args()
-    prepare(args.source, args.out, args.trial)
+    prepare(args.source, args.out, args.trial, xapk=args.xapk)

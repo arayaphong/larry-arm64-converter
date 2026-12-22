@@ -43,6 +43,8 @@
 !/tools/phase3/SceneNavigation.cs
 !/tools/phase3/NavigationAudit.cs
 !/tools/phase3/PlayerSplash.cs
+!/tools/phase3/LauncherIcon.cs
+!/tools/phase3/player_assets.py
 !/tools/phase3/shader_repair.py
 !/tools/phase3/test_shader_repair.py
 !/tools/phase3/Arc.cginc

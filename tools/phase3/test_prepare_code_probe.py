@@ -1,13 +1,16 @@
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from compile_probe import (
     ASSEMBLIES, PLUGINS, SOCIAL_PLUGIN, SOCIAL_SOURCES, VERSION, WINDOWS_BRIDGE, WINDOWS_PLUGIN,
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
 )
+from player_assets import read_icon
 from prepare_code_probe import (
     check_removed_services, defer_thug_agent, exclude_storefront, prepare, resolve_mesh_names,
     restore_scene_materials,
@@ -142,7 +145,13 @@ class PrepareCodeProbeTests(unittest.TestCase):
             migrated = overlay / (str(ASSEMBLIES["Assembly-CSharp-firstpass"]) + "/Example.cs")
             migrated.parent.mkdir(parents=True)
             migrated.write_text("class Example { int migrated; }\n")
-            plan = prepare(project, export, overlay, out)
+            xapk = root / "game.xapk"
+            with zipfile.ZipFile(xapk, "w") as archive:
+                archive.writestr("icon.png", b"test icon")
+            with patch("player_assets.ICON_SHA256", hashlib.sha256(b"test icon").hexdigest()):
+                plan = prepare(project, export, overlay, out, xapk=xapk)
+                self.assertEqual(read_icon(out / "Assets"), b"test icon")
+            self.assertFalse((project / "Assets/LauncherIcon.png").exists())
             storefront = Path("Assets/Resources/storefrontprefabs")
             self.assertTrue((project / storefront / "storefrontui.prefab").is_file())
             self.assertFalse((out / storefront).exists())
@@ -156,7 +165,7 @@ class PrepareCodeProbeTests(unittest.TestCase):
             self.assertIn(navigation, plan["sourceFiles"])
             self.assertEqual((out / navigation).read_bytes(),
                              Path(__file__).with_name("SceneNavigation.cs").read_bytes())
-            for script in ("NavigationAudit.cs", "PlayerSplash.cs"):
+            for script in ("NavigationAudit.cs", "PlayerSplash.cs", "LauncherIcon.cs"):
                 editor_file = "Assets/Editor/" + script
                 self.assertNotIn(editor_file, plan["sourceFiles"])
                 self.assertEqual((out / editor_file).read_bytes(), Path(__file__).with_name(script).read_bytes())
@@ -211,6 +220,19 @@ class PrepareCodeProbeTests(unittest.TestCase):
                              "guid: audit-tool\n")
             with self.assertRaises(FileExistsError):
                 prepare(project, export, overlay, out)
+
+    def test_launcher_icon_rejects_missing_or_unexpected_artwork(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            xapk = root / "game.xapk"
+            with zipfile.ZipFile(xapk, "w") as archive:
+                archive.writestr("other/icon.png", b"unexpected")
+            with self.assertRaisesRegex(ValueError, "icon.png"):
+                read_icon(root, xapk)
+            with zipfile.ZipFile(xapk, "w") as archive:
+                archive.writestr("icon.png", b"unexpected")
+            with self.assertRaisesRegex(ValueError, "unexpected launcher icon"):
+                read_icon(root, xapk)
 
     def test_case_collisions_keep_both_meshes_and_their_guids(self):
         with TemporaryDirectory() as work:
