@@ -8,7 +8,9 @@ from compile_probe import (
     ASSEMBLIES, PLUGINS, SOCIAL_PLUGIN, SOCIAL_SOURCES, VERSION, WINDOWS_BRIDGE, WINDOWS_PLUGIN,
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
 )
-from prepare_code_probe import check_removed_services, defer_thug_agent, prepare, restore_scene_materials
+from prepare_code_probe import (
+    check_removed_services, defer_thug_agent, exclude_storefront, prepare, restore_scene_materials,
+)
 
 
 ALLEY = Path("Assets/Scenes/Room170MuggersAlley.unity")
@@ -49,6 +51,19 @@ class PrepareCodeProbeTests(unittest.TestCase):
         (export / "ProjectSettings").mkdir(parents=True)
         (export / "ProjectSettings/TagManager.asset").write_text("  tags:\n  - MenuObject\n  - UIManager\n  - PlayerWalkArea\n  - WalkTransition\n  - Larry\n  - Backdrop\n  - Other\n")
         assets = project / "Assets"
+        storefront = assets / "Resources/storefrontprefabs"
+        storefront.mkdir(parents=True)
+        storefront.with_suffix(".meta").write_text(f"guid: {500:032x}\n")
+        for index, (name, count) in enumerate([
+            ("cart_item", 19), ("product", 10), ("product_landscape", 10),
+            ("product_portrait", 10), ("storefrontui", 256), ("summary_item", 6),
+        ], start=501):
+            (storefront / f"{name}.prefab").write_text("".join(
+                f"--- !u!114 &{i}\nMonoBehaviour:\n  m_Script: {{fileID: 0}}\n"
+                for i in range(1, count + 1)
+            ))
+            (storefront / f"{name}.prefab.meta").write_text(f"guid: {index:032x}\n")
+        (assets / "Resources/IAPManager.prefab").write_text("keep")
         for folder in ("Material", "Texture2D", "Shader"):
             (assets / folder).mkdir()
         for index, shader in enumerate(("Unlit-Normal", "Particle Alpha Blend", "Particle Add",
@@ -127,6 +142,14 @@ class PrepareCodeProbeTests(unittest.TestCase):
             migrated.parent.mkdir(parents=True)
             migrated.write_text("class Example { int migrated; }\n")
             plan = prepare(project, export, overlay, out)
+            storefront = Path("Assets/Resources/storefrontprefabs")
+            self.assertTrue((project / storefront / "storefrontui.prefab").is_file())
+            self.assertFalse((out / storefront).exists())
+            self.assertFalse((out / storefront.with_suffix(".meta")).exists())
+            self.assertEqual((out / "Assets/Resources/IAPManager.prefab").read_text(), "keep")
+            self.assertEqual(plan["excludedResources"], sorted(
+                "storefrontprefabs/" + p.stem for p in (project / storefront).glob("*.prefab")
+            ))
             self.assertEqual(plan["sourceFileCount"], 4)
             navigation = "Assets/Scripts/SceneNavigation.cs"
             self.assertIn(navigation, plan["sourceFiles"])
@@ -186,6 +209,41 @@ class PrepareCodeProbeTests(unittest.TestCase):
                              "guid: audit-tool\n")
             with self.assertRaises(FileExistsError):
                 prepare(project, export, overlay, out)
+
+    def test_storefront_rejects_new_assets_or_bound_scripts_before_removal(self):
+        with TemporaryDirectory() as work:
+            project, *_ = self.make_inputs(Path(work))
+            folder = project / "Assets/Resources/storefrontprefabs"
+            extra = folder / "new.prefab"
+            extra.touch()
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                exclude_storefront(project / "Assets")
+            extra.unlink()
+            meta = folder / "cart_item.prefab.meta"
+            original = meta.read_bytes()
+            meta.write_bytes((folder / "product.prefab.meta").read_bytes())
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                exclude_storefront(project / "Assets")
+            meta.write_bytes(original)
+            last = folder / "summary_item.prefab"
+            last.write_bytes(last.read_bytes().replace(b"fileID: 0", b"fileID: 11500000", 1))
+            with self.assertRaisesRegex(ValueError, "summary_item"):
+                exclude_storefront(project / "Assets")
+            self.assertEqual(len(list(folder.iterdir())), 12)
+
+    def test_storefront_references_block_publication(self):
+        with TemporaryDirectory() as work:
+            project, *_ = self.make_inputs(Path(work))
+            assets = project / "Assets"
+            removed = exclude_storefront(assets)
+            scene = assets / "Example.unity"
+            scene.write_text(f"prefab: {{fileID: 1, guid: {501:032x}, type: 3}}")
+            with self.assertRaisesRegex(ValueError, "Example.unity"):
+                check_removed_services(assets, removed)
+            scene.unlink()
+            (assets / "Load.cs").write_text('Resources.Load("StoreFrontPrefabs/product");')
+            with self.assertRaisesRegex(ValueError, "Load.cs"):
+                check_removed_services(assets, removed)
 
     def test_deferred_agent_rejects_drift_without_writing(self):
         with TemporaryDirectory() as work:

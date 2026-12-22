@@ -17,6 +17,40 @@ from social_scenes import HEADER as UNITY_HEADER, clean_scenes
 from shader_repair import repair_shaders
 
 
+STOREFRONT = Path("Resources/storefrontprefabs")
+STOREFRONT_NULL_SCRIPTS = {
+    "cart_item": 19, "product": 10, "product_landscape": 10,
+    "product_portrait": 10, "storefrontui": 256, "summary_item": 6,
+}
+
+
+def exclude_storefront(assets):
+    """Remove only the audited, unbound mail-order UI from the staging copy."""
+    folder = assets / STOREFRONT
+    folder_meta = folder.with_suffix(".meta")
+    prefabs = [folder / f"{name}.prefab" for name in STOREFRONT_NULL_SCRIPTS]
+    metas = [path.with_suffix(".prefab.meta") for path in prefabs]
+    if not folder.is_dir() or set(folder.iterdir()) != set(prefabs + metas):
+        raise ValueError("Unexpected storefront inventory")
+    guids = set()
+    for meta in [folder_meta, *metas]:
+        ids = re.findall(r"^guid: ([0-9a-f]{32})$", meta.read_text(encoding="utf-8-sig"), re.M)
+        if len(ids) != 1 or ids[0] in guids:
+            raise ValueError(f"Invalid storefront metadata: {meta.name}")
+        guids.add(ids[0])
+    for path in prefabs:
+        data = path.read_bytes()
+        scripts = re.findall(rb"(?m)^ +m_Script: *([^\r\n]*)", data)
+        count = STOREFRONT_NULL_SCRIPTS[path.stem]
+        if scripts != [b"{fileID: 0}"] * count or data.count(b"--- !u!114 ") != count:
+            raise ValueError(f"Unexpected storefront scripts: {path.name}")
+    for path in prefabs + metas:
+        path.unlink()
+    folder.rmdir()
+    folder_meta.unlink()
+    return guids
+
+
 def restore_scene_tags(project, export):
     """Restore tags needed by the menu, player, and exterior click handlers."""
     relative = Path("ProjectSettings/TagManager.asset")
@@ -158,6 +192,8 @@ def check_removed_services(assets, removed):
         if not path.is_file() or path.suffix in {".mp3", ".wav", ".png"}:
             continue
         data = path.read_bytes().lower()
+        if path.suffix == ".cs" and relative.parts[0] != "Editor" and STOREFRONT.name.encode() in data:
+            raise ValueError(f"remaining storefront reference in {relative}")
         if any(marker in data for marker in markers) or (
             path.suffix == ".cs" and re.search(rb"\bfb\b", data)
         ) or (
@@ -303,7 +339,11 @@ def prepare(source_project, export, syntax_overlay, out):
             shutil.copy2(source, target)
             shutil.copy2(meta, target.with_name(target.name + ".meta"))
 
-        check_removed_services(assets, removed)
+        storefront_guids = exclude_storefront(assets)
+        plan["excludedResources"] = [
+            f"{STOREFRONT.name}/{name}" for name in sorted(STOREFRONT_NULL_SCRIPTS)
+        ]
+        check_removed_services(assets, removed | storefront_guids)
         plan["shaderRepair"] = repair_shaders(assets)
         with (staging / "code-import-plan.json").open("x", encoding="utf-8") as file:
             json.dump(plan, file, indent=2)
