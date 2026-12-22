@@ -1,0 +1,13 @@
+// Install only in the isolated, pre-warmed Gradle user home for the trial.
+gradle.startParameter.offline = true
+gradle.beforeProject { project ->
+    project.plugins.withId("com.android.application") {
+        project.androidComponents.finalizeDsl { dsl ->
+            dsl.buildTypes.getByName("release").signingConfig = null
+        }
+        // Unity's direct build copies this fixed name, even for unsigned release builds.
+        project.androidComponents.onVariants(project.androidComponents.selector().withBuildType("release")) { variant ->
+            variant.outputs.each { output -> output.outputFileName.set("launcher-release.apk") }
+        }
+    }
+}

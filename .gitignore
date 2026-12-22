@@ -47,3 +47,11 @@
 !/tools/phase3/Arc.cginc
 !/tools/phase3/Glow.cginc
 !/tools/phase3/Scroll.cginc
+!/tools/phase4/
+/tools/phase4/*
+!/tools/phase4/TrialBuild.cs
+!/tools/phase4/prepare_player.py
+!/tools/phase4/unsigned.gradle
+!/tools/phase4/sign_once.sh
+!/tools/phase4/verify_trial.py
+!/tools/phase4/test_trial.py

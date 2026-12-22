@@ -332,3 +332,50 @@ unshare --map-current-user --net --mount --keep-caps --propagation private -- \
 2. ใช้รูปมือคลิกเก้าอี้ว่างกลางเคาน์เตอร์ รอให้บทพูดลูกค้าจบแล้วใช้รูปคำพูดกับ Lefty ตรวจเสียงตอบและเมนูเครื่องดื่ม คลิก Whiskey ในเกม ตรวจว่า log ระบุ 7_WhiskeyButton จากนั้นกด Resume เมื่อได้รับ 100 คะแนน
 3. รอให้เสิร์ฟและบรรยายจบ เลื่อนเมาส์ขึ้นขอบบนแล้วกดรูปกระเป๋า ต้องมี Wallet, BreathSpray และ Whiskey เลือกลูกศรแล้วคลิกแก้ว ตรวจว่าเคอร์เซอร์ถือแก้ว จากนั้นกด OK
 4. ใช้รูปขาคลิกพื้นเพื่อลุก เดินออกทางขอบล่างของฉาก แล้วกลับเข้าบาร์อีกครั้ง เปิดกระเป๋า ตรวจว่ามีวิสกี้หนึ่งแก้วและใช้รูปตาดูคำบรรยายได้ การทดสอบนี้ตรวจการเปลี่ยนห้องภายในการเล่นครั้งเดียว การบันทึกและโหลดเกมต้องทดสอบแยก
+
+## เฟส 4a สร้าง APK ทดลองสำหรับ ARM64
+
+รุ่นทดลองใช้ฉาก 0–7 ตามลำดับเดิม รวม Credits และ GameSceneList ที่เมนูอ้างถึง สิ้นสุดที่หน้าบาร์ เมื่อขอเปลี่ยนไปฉากนอกชุดผ่าน GameManager.LoadScene ให้กลับเมนู เครื่องมือเตรียมสำเนาใช้ร่วมกับ Player ทุกแพลตฟอร์ม ตรวจว่าโหลดฉากที่ฝังไว้ได้ก่อนเรียกตัวดาวน์โหลด OBB และรองรับกรณีไม่มีปลั๊กอิน Java สำหรับบริการ Google เดิม ไม่บันทึกสถานะติดตั้งหรือให้สิทธิ์ซื้อจากการพบฉาก
+
+ในสำเนา Player เครื่องมือจะตัด GUILayer และคอมโพเนนต์อนุภาคแบบเก่าที่ Unity 6 โหลดไม่ได้ หลังตรวจชนิด จำนวน และการอ้างอิงแล้ว เฉพาะการบิลด์ทดลองให้ติดตั้ง TrialBuild.cs ใน Assets/Editor ของสำเนานี้ เพื่อกรองสิทธิ์อินเทอร์เน็ตและตำแหน่งออกก่อน Gradle รวม manifest ยังคงสิทธิ์อ่านสถานะเครือข่ายสำหรับตรวจการเชื่อมต่อ
+
+ใช้ Linux, JDK 17, Unity 6000.3.28f1 พร้อม AndroidPlayer และ Python ตามเฟส 1 ตั้งตัวแปรเป็น absolute path โดยให้ `G3` เป็นโปรเจกต์สะอาดที่มี code-import-plan.json และไม่มี Library, `SCENES` เป็น JSON ลำดับ 51 ฉาก, `CATALOG` เป็น resource-keys.jsonl จาก G2b, `WARM_GRADLE` เป็น Gradle user home ที่ผ่านการบิลด์ template แล้ว ใช้สำเนา cache ส่วนตัวแยกจากงานอื่น
+
+```bash
+set -euo pipefail
+umask 077
+mkdir -p .work
+D=$(mktemp -d "$PWD/.work/g4a.XXXXXXXX")
+E="$HOME/Unity/Hub/Editor/6000.3.28f1/Editor/Unity"
+A="${E%/*}/Data/PlaybackEngines/AndroidPlayer"
+export JAVA_HOME="$A/OpenJDK" GRADLE_USER_HOME="$D/gradle-home"
+export PATH="$JAVA_HOME/bin:$PATH"
+mkdir -p "$GRADLE_USER_HOME/init.d"
+cp -a "$WARM_GRADLE/caches" "$GRADLE_USER_HOME/"
+cp tools/phase4/unsigned.gradle "$GRADLE_USER_HOME/init.d/"
+python3 tools/phase4/prepare_player.py "$G3" "$D/project" --trial
+cp tools/phase4/TrialBuild.cs "$D/project/Assets/Editor/"
+run_trial_editor() {
+  unshare -Urn sh -c 'ip link set lo up && exec "$@"' sh "$E" -batchmode -nographics -quit \
+    -projectPath "$D/project" -buildTarget Android "$@"
+}
+run_trial_editor -executeMethod Larry.Editor.AssetProbe.RunSceneAudit \
+  -larryScenes "$SCENES" -larrySceneAuditReport "$D/scenes.json" -logFile "$D/audit.log"
+run_trial_editor -executeMethod Larry.Editor.TrialBuild.Android -logFile "$D/build.log"
+```
+
+ตรวจ BuildReport ใน build.log ก่อนลงนาม ต้องได้ Succeeded และ errors=0 ใช้ unsigned.gradle เฉพาะในโฟลเดอร์ Gradle ที่แยกไว้ข้างต้นเพราะจะปิดการเซ็น release อัตโนมัติของ Unity และใช้ cache แบบออฟไลน์
+
+### ลายเซ็นเฉพาะการทดลอง
+
+`sign_once.sh` ใช้กุญแจครั้งเดียวใน tmpfs แยกจาก Unity ลบกุญแจเมื่อจบ เก็บเฉพาะ SHA-256 ของใบรับรองไว้ข้าง APK การเปลี่ยนกุญแจทำให้ติดตั้งทับแอป ID เดียวกันไม่ได้ การถอนแอปจะลบเซฟในเครื่อง ควรสำรองเซฟก่อนถอน รุ่นที่ต้องการอัปเดตทับให้ใช้กุญแจถาวรตามแผนข้อ 4.1 ตั้งแต่ครั้งแรกและข้าม sign_once.sh
+
+```bash
+APK="$D/Larry-ARM64-4a.apk"
+bash tools/phase4/sign_once.sh "$A" "$D/trial-unsigned.apk" "$APK"
+.venv/bin/python tools/phase4/verify_trial.py "$APK" "$A" "$SCENES" "$CATALOG" \
+  "$D/project/code-import-plan.json" --cert-sha256 "$(cat "$APK.cert-sha256")"
+.venv/bin/python -B -m unittest discover -s tools/phase4
+```
+
+การตรวจ APK อ่าน BuildSettings และ ResourceManager จากข้อมูลที่แพ็กจริง ตรวจลายเซ็น manifest, ABI, dependency และ alignment ทั้ง ZIP และ ELF การผ่าน G4a ยังต้องทดสอบ template และเกมบน ARM64 จริงตามแผนข้อ 4.3 เปิดโหมดเครื่องบินก่อนเปิดครั้งแรก ตรวจเมนู การเปลี่ยนหน้า Tutorial เสียง การพักและกลับเข้าเกม รวมถึง New Game จนถึงหน้าบาร์
