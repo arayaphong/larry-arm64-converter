@@ -102,7 +102,7 @@ internal static class LegacySyntax
 
         void RewriteGame()
         {
-            Rewrite(Game, "PlayerController", 3, (root, cls) =>
+            Rewrite(Game, "PlayerController", 12, (root, cls) =>
             {
                 // Stop keeps the agent paused across subsequent SetDestination calls in Unity 6.
                 // Cancel only the interrupted walk so the next click can start a new route.
@@ -111,8 +111,10 @@ internal static class LegacySyntax
                     .Single(m => m.Identifier.ValueText == "CancelInteraction");
                 var stop = cancel.DescendantNodes().OfType<InvocationExpressionSyntax>()
                     .Single(call => call.ToString() == "m_LarryNavAgent.Stop()");
-                return (updated.ReplaceNode(stop, SyntaxFactory.ParseExpression("m_LarryNavAgent.ResetPath()")
-                    .WithTriviaFrom(stop)), count + 1);
+                updated = updated.ReplaceNode(stop, SyntaxFactory.ParseExpression("m_LarryNavAgent.ResetPath()")
+                    .WithTriviaFrom(stop));
+                var (result, walks) = ResumePlayerWalks(updated);
+                return (result, count + 1 + walks);
             });
             Rewrite(Game, "NPCThug", 1, QualifyNavMeshAgent);
             Rewrite(Game, "VerbOverrideBase", 1, QualifyNavMeshAgent);
@@ -464,6 +466,39 @@ internal static class LegacySyntax
             .Single(s => s.Expression.ToString() == "DispatchInput()");
         var sync = SyntaxFactory.ParseStatement("if (Time.timeScale == 0f) { Physics.SyncTransforms(); }");
         return (updated.InsertNodesBefore(dispatch, new[] { sync.WithTriviaFrom(dispatch) }), 2 + keyboardGuards.Length);
+    }
+
+    private static (CompilationUnitSyntax, int) ResumePlayerWalks(CompilationUnitSyntax root)
+    {
+        var calls = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => call.Expression.ToString() == "m_LarryNavAgent.SetDestination").ToArray();
+        var expected = new[] { "worldPosition", "hitInfo.point", "hitInfo.point", "destObj.transform.position" };
+        if (!calls.Select(call => call.ArgumentList.Arguments.Single().ToString()).SequenceEqual(expected))
+            throw new InvalidDataException("Unexpected player destinations.");
+
+        var walking = SyntaxFactory.ParseStatement("m_PlayerState = ePlayerState.Walking;");
+        foreach (var call in calls)
+        {
+            if (call.Parent is not ExpressionStatementSyntax { Parent: BlockSyntax block } statement
+                || !SyntaxFactory.AreEquivalent(block.Statements.ElementAtOrDefault(block.Statements.IndexOf(statement) - 1), walking))
+                throw new InvalidDataException("Unexpected player walk state transition.");
+        }
+        var updated = root.ReplaceNodes(calls, (call, _) =>
+            call.WithExpression(SyntaxFactory.IdentifierName("StartWalk").WithTriviaFrom(call.Expression)));
+        var (clean, removed) = Remove(updated, updated.DescendantNodes().OfType<ExpressionStatementSyntax>()
+            .Where(s => SyntaxFactory.AreEquivalent(s, walking)));
+
+        // LarryFacing deliberately stops the agent during the action. Resume only
+        // when a later player click or scripted walk has requested a valid route.
+        var start = SyntaxFactory.ParseMemberDeclaration(
+            "\n\tprivate void StartWalk(Vector3 target)\n\t{\n" +
+            "\t\tif (m_LarryNavAgent == null || !m_LarryNavAgent.isActiveAndEnabled || !m_LarryNavAgent.isOnNavMesh)\n" +
+            "\t\t\treturn;\n" +
+            "\t\tif (!m_LarryNavAgent.SetDestination(target))\n\t\t\treturn;\n" +
+            "\t\tm_LarryNavAgent.isStopped = false;\n\t\tm_PlayerState = ePlayerState.Walking;\n\t}\n")!;
+        var walk = clean.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "WalkToPosition");
+        return (clean.InsertNodesBefore(walk, new[] { start }), calls.Length + removed + 1);
     }
 
     private static (CompilationUnitSyntax, int) QualifyNavMeshAgent(CompilationUnitSyntax root, ClassDeclarationSyntax cls)

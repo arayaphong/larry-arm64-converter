@@ -40,7 +40,8 @@
 !/tools/phase3/social_scenes.py
 !/tools/phase3/test_social_assets.py
 !/tools/phase3/test_social_scenes.py
-!/tools/phase3/BarNavigation.cs
+!/tools/phase3/SceneNavigation.cs
+!/tools/phase3/NavigationAudit.cs
 !/tools/phase3/shader_repair.py
 !/tools/phase3/test_shader_repair.py
 !/tools/phase3/Arc.cginc

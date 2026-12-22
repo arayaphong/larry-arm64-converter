@@ -13,7 +13,7 @@ from compile_probe import (
     migration_sources, source_inventory,
 )
 from social_assets import clean_assets
-from social_scenes import clean_scenes
+from social_scenes import HEADER as UNITY_HEADER, clean_scenes
 from shader_repair import repair_shaders
 
 
@@ -31,6 +31,43 @@ def restore_scene_tags(project, export):
     newline = b"\r\n" if b"\r\n" in data else b"\n"
     replacement = b"  tags:" + b"".join(newline + b"  - " + tag for tag in tags)
     settings.write_bytes(data.replace(b"  tags: []", replacement, 1))
+
+
+def defer_thug_agent(assets):
+    """Let NPCThug.Start position and enable its agent once the scene has a NavMesh."""
+    scene = assets / "Scenes/Room170MuggersAlley.unity"
+    meta = assets / "Scripts/Assembly-CSharp/NPCThug.cs.meta"
+    guid, = re.findall(r"^guid: ([a-f0-9]{32})$", meta.read_text(encoding="utf-8"), re.MULTILINE)
+    text = scene.read_bytes().decode("utf-8")
+    headers = list(UNITY_HEADER.finditer(text))
+    docs = {}
+    for index, header in enumerate(headers):
+        kind, local_id = map(int, header.groups())
+        if local_id in docs:
+            raise ValueError("duplicate Room170 local ID")
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        docs[local_id] = kind, header.end(), end
+
+    # Pin the audited local IDs and both ends of the references before editing one byte.
+    expected = {
+        9: (1, "GameObject:", "  m_Name: ThugNavAgent", "  - 195: {fileID: 310}", "  m_IsActive: 1"),
+        20: (1, "GameObject:", "  m_Name: ThugSpawnPoint"),
+        310: (195, "NavMeshAgent:", "  m_GameObject: {fileID: 9}", "  m_Enabled: 1"),
+        392: (114, "MonoBehaviour:", "  m_Enabled: 1", "  m_ThugScript: {fileID: 9}",
+              f"  m_Script: {{fileID: 11500000, guid: {guid}, type: 3}}",
+              "  m_NavAgent: {fileID: 310}", "  m_SpawnPoint: {fileID: 20}"),
+    }
+    if sum(kind == 195 for kind, _, _ in docs.values()) != 1:
+        raise ValueError("expected one Room170 NavMeshAgent")
+    for local_id, (kind, *fields) in expected.items():
+        actual, start, end = docs.get(local_id, (None, 0, 0))
+        keys = tuple(field.partition(":")[0] + ":" for field in fields)
+        matches = [line for line in text[start:end].splitlines() if line.startswith(keys)]
+        if actual != kind or sorted(matches) != sorted(fields):
+            raise ValueError(f"unexpected Room170 agent wiring at {local_id}")
+    _, start, end = docs[310]
+    agent = text[start:end].replace("  m_Enabled: 1", "  m_Enabled: 0", 1)
+    scene.write_bytes((text[:start] + agent + text[end:]).encode("utf-8"))
 
 
 def restore_scene_materials(assets):
@@ -220,7 +257,7 @@ def prepare(source_project, export, syntax_overlay, out):
             raise ValueError(f"plugin path already exists in the starting project: {relative}")
         plugin_files.append((source, meta))
 
-    navigation = Path("Assets/Scripts/BarNavigation.cs")
+    navigation = Path("Assets/Scripts/SceneNavigation.cs")
     player_sources = sorted([path.relative_to(export).as_posix() for group in sources.values() for path in group]
                             + [navigation.as_posix()])
     plan = {
@@ -247,6 +284,7 @@ def prepare(source_project, export, syntax_overlay, out):
         changed = clean_scenes(assets, removed)
         plan["cleanedScenesAndPrefabs"] = sorted(map(str, changed))
         shutil.copy2(editor_probe, staging / "Assets/Editor/AssetProbe.cs")
+        shutil.copy2(Path(__file__).with_name("NavigationAudit.cs"), assets / "Editor/NavigationAudit.cs")
         (staging / navigation).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(__file__).with_name(navigation.name), staging / navigation)
         for relative, chosen, meta in source_plan:
@@ -255,6 +293,8 @@ def prepare(source_project, export, syntax_overlay, out):
             shutil.copy2(chosen, target)
             if meta is not None:
                 shutil.copy2(meta, target.with_name(target.name + ".meta"))
+
+        defer_thug_agent(assets)
 
         for source, meta in plugin_files:
             relative = source.relative_to(export)

@@ -181,7 +181,7 @@ unshare -Urn sh -c 'ip link set lo up && exec "$@"' sh "$EDITOR" \
   -logFile "$WORK/code-import.log"
 ```
 
-คำสั่งตรวจสอบ build scenes ว่างก่อนสร้างโปรเจกต์ ตรวจสคริปต์ใน Player assemblies 504 ไฟล์ (ไฟล์ที่ย้ายมา 503 ไฟล์และ BarNavigation.cs) ปลั๊กอิน 4 ไฟล์ ผลคอมไพล์ และยืนยันว่าไม่มีฉากเกมถูกโหลด หาก Editor log มี C# errors หรือ report ไม่ผ่าน ห้ามถือว่า standalone Roslyn เท่ากับ Unity compile ผลนี้ไม่ใช่ Play Mode
+คำสั่งตรวจสอบ build scenes ว่างก่อนสร้างโปรเจกต์ ตรวจสคริปต์ใน Player assemblies 504 ไฟล์ (ไฟล์ที่ย้ายมา 503 ไฟล์และ SceneNavigation.cs) ปลั๊กอิน 4 ไฟล์ ผลคอมไพล์ และยืนยันว่าไม่มีฉากเกมถูกโหลด หาก Editor log มี C# errors หรือ report ไม่ผ่าน ห้ามถือว่า standalone Roslyn เท่ากับ Unity compile ผลนี้ไม่ใช่ Play Mode
 
 ### ตรวจฉากครบชุดโดยไม่บันทึกฉากที่กู้คืน
 
@@ -200,7 +200,24 @@ unshare -Urn sh -c 'ip link set lo up && exec "$@"' sh "$EDITOR" \
   -logFile "$WORK/scene-audit.log"
 ```
 
-ผลที่ยืนยันบน Unity `6000.3.28f1`: ลำดับ build index ตรงกับ manifest **51/51**, ไม่มี missing scripts, และไม่มีฉากเกมค้างใน Editor หลังจบ ไฟล์ scene/prefab และ `.meta` ทั้ง **370 ไฟล์** ตรงกับสำเนาหลังตัดระบบแชร์และก่อนเปิด Unity ทุกไบต์ โดยตั้งใจแก้เฉพาะฉาก `Startup`, `MainMenu` และพรีแฟบ `AchievementPanel` จากชุด assets-only การตรวจนี้รัน callback ที่ระบุ `ExecuteInEditMode` ได้ แต่ไม่ทดสอบการทำงานใน Play Mode หรือบน ARM64
+ผลที่ยืนยันบน Unity `6000.3.28f1` ตรงกับ manifest **51/51 ฉาก** ไม่มี missing scripts และไม่มีฉากเกมค้างใน Editor หลังจบ ไฟล์ scene/prefab และ `.meta` ทั้ง **370 ไฟล์** ตรงกับสำเนาที่เตรียมไว้ก่อนเปิด Unity การเตรียมสำเนาปรับ `Startup`, `MainMenu` และ `AchievementPanel` เพื่อตัดระบบแชร์ และปรับ `Room170MuggersAlley` เพื่อเลื่อนการเปิดตัวนำทางของ NPC การตรวจฉากนี้รัน callback ที่ระบุ `ExecuteInEditMode` ได้
+
+### ตรวจการเดินใน 27 ฉาก
+
+Unity 6 อ่านข้อมูล NavMesh เดิมจาก Unity 4 ไม่ได้ เมื่อโหลดห้อง `SceneNavigation.cs` สร้างพื้นที่เดินจากพื้น 36 ชิ้นและสิ่งกีดขวาง 167 ชิ้นที่กระจายอยู่ใน 27 ฉาก รวมพื้นเอียง พื้นต่างระดับ และ MeshCollider ของห้องลับ โดยข้ามวัตถุสำหรับรับคลิกอย่างเดียว เมื่อออกจากฉากจะคืนทรัพยากรของห้องนั้น โค้ดนี้ใช้ร่วมกันใน Editor และทุกแพลตฟอร์ม
+
+จุดเริ่มของเส้นทางเดินเข้าห้องบางจุดอยู่สูงหรือต่ำกว่าพื้น เช่น ทางเข้าตรอกข้างบาร์ต่ำกว่าพื้นประมาณ 3.43 หน่วย เกมปรับตำแหน่ง `m_WalkFromObject` ไปยังผิว NavMesh ภายในรัศมี 4 หน่วยก่อนสร้าง Larry ส่วน `NPCThug` จะเปิด NavMeshAgent ใน `Start` หลังมีพื้นและตั้งตำแหน่งแล้ว ตัวเตรียมสำเนาตรวจการเชื่อมโยงของฉากก่อนเปลี่ยน `m_Enabled` เพียงค่าเดียวใน `Room170MuggersAlley`
+
+หลัง `RunSceneAudit` ให้ใช้สำเนาทดสอบเดิมที่มี build scenes ครบ 51 ฉาก คำสั่งนี้เปิดทีละฉากแบบ Single และทิ้งการปรับตำแหน่งในหน่วยความจำโดยไม่บันทึกฉาก
+
+```bash
+unshare -Urn sh -c 'ip link set lo up && exec "$@"' sh "$EDITOR" \
+  -batchmode -nographics -quit -projectPath "$WORK/code-import" \
+  -executeMethod Larry.Editor.NavigationAudit.Run \
+  -larryNavigationReport "$WORK/navigation.tsv" -logFile "$WORK/navigation.log"
+```
+
+เกณฑ์ผ่านครอบคลุมจุดเกิด 125 จุด เส้นทางเดินเข้าฉากอัตโนมัติ 42 เส้น ทางลงรถ 5 จุด ทางไปประตูคาสิโน และทางเดินของ NPC ในตรอก ตัวตรวจแยกชั้นที่เกมย้ายตัวละครด้วยเหตุการณ์ตกหรือลงพื้นใน `Room160` และ `Room380` ออกจากเส้นทางเดินปกติ รายงานนี้ตรวจการหาเส้นทางใน Editor การรับคลิก เหตุการณ์เนื้อเรื่อง และการแสดงผลบน Android ต้องทดสอบในเกมแยกต่างหาก
 
 ### เริ่ม Play Mode จาก scene 0
 
@@ -279,7 +296,7 @@ unshare --map-current-user --net --mount --keep-caps --propagation private -- \
 
 ### ตรวจ New Game ถึงหน้าบาร์ Lefty’s
 
-ในสำเนาทดสอบ `BarNavigation.cs` สร้าง NavMesh ตอนโหลด `Room100BarExterior` จากพื้นเอียง WalkArea และสิ่งกีดขวาง TelephonePoleCollision เพราะ Unity 6 อ่านข้อมูลเดินเดิมของฉากนี้ไม่ได้ เมื่อออกจากฉากจะคืนทรัพยากรที่สร้างไว้ กฎย้ายโค้ดใน `LegacySyntax.cs` ใช้ `ResetPath()` ใน `PlayerController.CancelInteraction` เพื่อยกเลิกเส้นทางเก่าและให้สั่งเดินใหม่ได้หลังเหตุการณ์ขัดจังหวะ การแก้นี้มีผลกับการยกเลิกเส้นทางของ Larry ทุกฉาก
+`LegacySyntax.cs` ใช้ `ResetPath()` ใน `PlayerController.CancelInteraction` เพื่อยกเลิกเส้นทางเดิม เมื่อสั่งเดินใหม่ทั้งจากการคลิกและจากสคริปต์ จะตรวจว่า NavMeshAgent อยู่บนพื้นและรับปลายทางได้ก่อนปลด `isStopped` และเปลี่ยนสถานะเป็นเดิน ให้ทดสอบซ้ำหลัง Larry หันไปโต้ตอบกับสิ่งของแล้วปิดหน้าต่างด้วย
 
 1. เริ่มที่ sceneLoader เลือก Voice & Subtitles แล้วกด New ผ่านการตรวจอายุตามปกติ ตรวจว่า Editor โหลด `Assets/Scenes/Room100BarExterior.unity` แท็กซี่ขับมาส่ง Larry แล้วขับออกไป ตรวจเสียงประตูรถ บทพูดผู้บรรยายและ Larry เทียบกับคำบรรยาย
 2. ตรวจป้ายไฟ พื้นหลัง เศษกระดาษและขอบตัวละคร วัสดุที่แก้ใน `prepare_code_probe.py` ใช้เชเดอร์ของ Unity ตามรายการที่กำหนดไว้ ภาพ Larry ในท่ายืน เดิน นั่งเก้าอี้บาร์ และตอบสนองต่อสุนัขใช้ Unlit/Transparent เพื่อแสดงสีจากภาพเดิม
@@ -287,7 +304,7 @@ unshare --map-current-user --net --mount --keep-caps --propagation private -- \
 
 ### ทดสอบคุยกับ Lefty และตรวจของในกระเป๋า
 
-`BarNavigation.cs` ใช้พื้น WalkArea ของ `Room110BarInterior` กับกล่องกั้นเคาน์เตอร์ เก้าอี้ด้านข้าง ผนังสองด้าน และตู้เกมที่อยู่ใต้ NavigationStatics ของห้องนี้ แยกจากทางเดินหน้าบาร์ เมื่อเปิดเมนูที่เลื่อนเข้ามาหลังหยุดเวลา `UIManager.Update` เรียก `Physics.SyncTransforms()` ก่อนส่งอินพุตเพื่อให้ตำแหน่งที่กดได้ตรงกับปุ่มที่แสดง กฎนี้อยู่ใน `LegacySyntax.cs` และใช้เมื่อ `Time.timeScale` เป็นศูนย์
+`SceneNavigation.cs` ใช้พื้น WalkArea ของ `Room110BarInterior` กับกล่องกั้นเคาน์เตอร์ เก้าอี้ด้านข้าง ผนังสองด้าน และตู้เกมที่อยู่ใต้ NavigationStatics ของห้องนี้ แยกจากทางเดินหน้าบาร์ เมื่อเปิดเมนูที่เลื่อนเข้ามาหลังหยุดเวลา `UIManager.Update` เรียก `Physics.SyncTransforms()` ก่อนส่งอินพุตเพื่อให้ตำแหน่งที่กดได้ตรงกับปุ่มที่แสดง กฎนี้อยู่ใน `LegacySyntax.cs` และใช้เมื่อ `Time.timeScale` เป็นศูนย์
 
 1. ใช้รูปขาคลิกประตูหน้า Lefty’s ตรวจการเปลี่ยนจาก Room100BarExterior ไป Room110BarInterior ลองใช้รูปคำพูดกับ Lefty ตอนยืน เกมควรบอกให้นั่งก่อน
 2. ใช้รูปมือคลิกเก้าอี้ว่างกลางเคาน์เตอร์ รอให้บทพูดลูกค้าจบแล้วใช้รูปคำพูดกับ Lefty ตรวจเสียงตอบและเมนูเครื่องดื่ม คลิก Whiskey ในเกม ตรวจว่า log ระบุ 7_WhiskeyButton จากนั้นกด Resume เมื่อได้รับ 100 คะแนน

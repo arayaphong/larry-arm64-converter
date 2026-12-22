@@ -155,8 +155,8 @@ namespace Larry.Editor
             string report = Argument("-larryCodeImportReport");
             var plan = JsonUtility.FromJson<CodeImportPlan>(File.ReadAllText(planPath));
             if (plan == null || plan.sourceFiles.Distinct(StringComparer.Ordinal).Count() != 504
-                || plan.sourceFiles.Length != 504 || !plan.sourceFiles.Contains("Assets/Scripts/BarNavigation.cs"))
-                throw new InvalidDataException("Expected 503 migrated sources and the bar navigation component.");
+                || plan.sourceFiles.Length != 504 || !plan.sourceFiles.Contains("Assets/Scripts/SceneNavigation.cs"))
+                throw new InvalidDataException("Expected 503 migrated sources and the scene navigation component.");
             var plugins = Directory.EnumerateFiles(Application.dataPath, "*.dll", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(Application.dataPath, path).Replace('\\', '/'))
                 .ToHashSet(StringComparer.Ordinal);

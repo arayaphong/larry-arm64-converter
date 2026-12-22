@@ -8,7 +8,33 @@ from compile_probe import (
     ASSEMBLIES, PLUGINS, SOCIAL_PLUGIN, SOCIAL_SOURCES, VERSION, WINDOWS_BRIDGE, WINDOWS_PLUGIN,
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
 )
-from prepare_code_probe import check_removed_services, prepare, restore_scene_materials
+from prepare_code_probe import check_removed_services, defer_thug_agent, prepare, restore_scene_materials
+
+
+ALLEY = Path("Assets/Scenes/Room170MuggersAlley.unity")
+THUG_META = ASSEMBLIES["Assembly-CSharp"] / "NPCThug.cs.meta"
+THUG_GUID = "a" * 32
+ALLEY_YAML = f"""--- !u!1 &9
+GameObject:
+  m_Name: ThugNavAgent
+  m_IsActive: 1
+  m_Component:
+  - 195: {{fileID: 310}}
+--- !u!1 &20
+GameObject:
+  m_Name: ThugSpawnPoint
+--- !u!195 &310
+NavMeshAgent:
+  m_GameObject: {{fileID: 9}}
+  m_Enabled: 1
+--- !u!114 &392
+MonoBehaviour:
+  m_Enabled: 1
+  m_Script: {{fileID: 11500000, guid: {THUG_GUID}, type: 3}}
+  m_ThugScript: {{fileID: 9}}
+  m_NavAgent: {{fileID: 310}}
+  m_SpawnPoint: {{fileID: 20}}
+""".replace("\n", "\r\n").encode()
 
 
 class PrepareCodeProbeTests(unittest.TestCase):
@@ -62,11 +88,14 @@ class PrepareCodeProbeTests(unittest.TestCase):
         (project / "Assets/Editor/AssetProbe.cs").write_text("class AssetProbe {}\n")
         (project / "Assets/Editor/AssetProbe.cs.meta").write_text("guid: audit-tool\n")
 
-        for folder in ASSEMBLIES.values():
-            source = export / folder / "Example.cs"
+        (project / ALLEY).parent.mkdir()
+        (project / ALLEY).write_bytes(ALLEY_YAML)
+        for group, folder in ASSEMBLIES.items():
+            source = export / folder / ("NPCThug.cs" if group == "Assembly-CSharp" else "Example.cs")
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_text("class Example {}\n")
             source.with_name(source.name + ".meta").write_text("guid: source\n")
+        (export / THUG_META).write_text(f"guid: {THUG_GUID}\n")
         (export / ASSEMBLIES["Assembly-UnityScript"] / "Example.cs.meta").unlink()
         assembly_info = export / UNITY_GENERATED_ASSEMBLY_INFO
         assembly_info.parent.mkdir(parents=True, exist_ok=True)
@@ -99,10 +128,16 @@ class PrepareCodeProbeTests(unittest.TestCase):
             migrated.write_text("class Example { int migrated; }\n")
             plan = prepare(project, export, overlay, out)
             self.assertEqual(plan["sourceFileCount"], 4)
-            navigation = "Assets/Scripts/BarNavigation.cs"
+            navigation = "Assets/Scripts/SceneNavigation.cs"
             self.assertIn(navigation, plan["sourceFiles"])
             self.assertEqual((out / navigation).read_bytes(),
-                             Path(__file__).with_name("BarNavigation.cs").read_bytes())
+                             Path(__file__).with_name("SceneNavigation.cs").read_bytes())
+            audit = "Assets/Editor/NavigationAudit.cs"
+            self.assertNotIn(audit, plan["sourceFiles"])
+            self.assertEqual((out / audit).read_bytes(), Path(__file__).with_name("NavigationAudit.cs").read_bytes())
+            self.assertEqual((project / ALLEY).read_bytes(), ALLEY_YAML)
+            self.assertEqual((out / ALLEY).read_bytes(),
+                             ALLEY_YAML.replace(b"m_Enabled: 1", b"m_Enabled: 0", 1))
             for room in ("BarExterior", "BarInterior"):
                 for layer, shader_id in (("Background", 10752), ("Alpha", 203), ("Additive", 200)):
                     data = (out / f"Assets/Material/{room}{layer}.mat").read_text()
@@ -151,6 +186,28 @@ class PrepareCodeProbeTests(unittest.TestCase):
                              "guid: audit-tool\n")
             with self.assertRaises(FileExistsError):
                 prepare(project, export, overlay, out)
+
+    def test_deferred_agent_rejects_drift_without_writing(self):
+        with TemporaryDirectory() as work:
+            project = Path(work)
+            (project / ALLEY).parent.mkdir(parents=True)
+            (project / THUG_META).parent.mkdir(parents=True)
+            (project / THUG_META).write_text(f"guid: {THUG_GUID}\n")
+            for old, new in (
+                (b"ThugNavAgent", b"OtherAgent"),
+                (b"m_Enabled: 1", b"m_Enabled: 0"),
+                (b"m_Enabled: 1", b"m_Enabled: 1\n  m_Enabled: 0"),
+                (b"m_GameObject: {fileID: 9}", b"m_GameObject: {fileID: 20}"),
+                (b"m_NavAgent: {fileID: 310}", b"m_NavAgent: {fileID: 311}"),
+                (THUG_GUID.encode(), b"b" * 32),
+                (b"--- !u!195 &310", b"--- !u!195 &311\nNavMeshAgent:\n--- !u!195 &310"),
+            ):
+                with self.subTest(change=new):
+                    modified = ALLEY_YAML.replace(old, new, 1)
+                    (project / ALLEY).write_bytes(modified)
+                    with self.assertRaisesRegex(ValueError, "Room170"):
+                        defer_thug_agent(project / "Assets")
+                    self.assertEqual((project / ALLEY).read_bytes(), modified)
 
     def test_credits_layers_keep_textures_and_use_opaque_sky_and_transparent_foreground(self):
         with TemporaryDirectory() as work:
