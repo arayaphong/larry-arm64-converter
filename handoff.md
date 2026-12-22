@@ -138,3 +138,120 @@
 
 - ตามคำขอให้ commit/push ระหว่างเฟส ชุดนี้เผยแพร่เฉพาะเครื่องมือ เทสต์ และเอกสาร ไม่ใช่การผ่าน G3 และไม่มี APK, ไฟล์เกมที่กู้คืน หรือข้อมูลใน `.work`
 - บนเครื่องใหม่ ให้ใช้ XAPK รุ่นเดิมที่มีสิทธิ์ใช้และ Unity `6000.3.28f1` ที่เปิดใช้งานแล้ว สร้างข้อมูลและรายงานเฟส 1–2 ใหม่ตาม [README](README.md) จากนั้นทำ code import และ scene audit ในเฟส 3 ก่อนทดสอบ Play Mode จาก scene 0 รายงานและ log ของรอบเดิมอยู่บนเครื่องเดิมเท่านั้น
+
+## 2026-12-21 22:44 | Codex (GPT-6)
+
+- เตรียมเครื่องคลาวด์สำหรับ Android SDK และ Unity โดยดาวน์โหลด ZIP จาก Google ไว้ที่ `/workspace/.mobile-setup` ตรวจ ZIP ผ่านทั้ง 4 ชุด ได้แก่ command-line tools 21.0, platform-tools 37.0.1, build-tools 36.0.0 และ platform android-36 ตรวจ SHA-1 ตรงกับ repository2-3.xml ทั้งสามชุดที่มีรายการ รุ่น platform-tools 37.0.1 ไม่มี checksum ในดัชนีปัจจุบัน
+- รอยืนยันข้อตกลง Android SDK ก่อนติดตั้ง เครือข่ายปฏิเสธ CONNECT ไปยัง services.api.unity.com และ download.unity3d.com ด้วย HTTP 403 จึงยังไม่ได้ติดตั้ง Editor 6000.3.28f1 หรือทดสอบไลเซนส์
+
+## 2026-12-21 22:50 | Codex (GPT-6)
+
+- ตรวจซ้ำหลังผู้ใช้เปิดอินเทอร์เน็ตสาธารณะ เครื่องเดิมเข้าถึง GitHub และ dl.google.com ได้ แต่พร็อกซียังปฏิเสธ CONNECT ไปยัง Unity ทั้ง 6 โดเมนและ example.com ด้วย HTTP 403 ยังดาวน์โหลด Editor ไม่ได้
+
+## 2026-12-21 23:44 | Codex (GPT-6)
+
+- เครื่องคลาวด์ใช้ Unity 6000.3.28f1 และ CLI 1.0.0-beta.13 เปิดใช้ Personal และลองสร้างโปรเจกต์เปล่าผ่านแล้ว สร้างสำเนาทดสอบจาก XAPK ใน `.work/play.WFvd6e` ใช้ Androguard 4.1.3 อ่าน manifest แทน apkanalyzer เฉพาะรอบนี้ G2a ตรง 368 รายการและ G2b ผ่าน 2 รอบส่งออก Unity ตรวจ Resources 7,022/7,022 โค้ด 537/537 และฉาก 51/51 ไม่มี missing scripts
+- เล่นผ่าน Xvfb และ Mesa llvmpipe แบบแยกเครือข่ายและ PlayerPrefs ใช้ bind mount ผ่าน mount(2) ใน namespace ของ Editor เปิด sceneLoader → Startup → MainMenu เองได้ พื้นหลังแสดงเป็นแถบ คลิก Tutorial 2 ครั้งและกดค้าง 1 วินาที แล้วลอง Options ทั้งสองปุ่มไม่เปลี่ยนหน้าจอและไม่มี log รับคลิก พบ FB.Init เรียก Application.isWebPlayer ที่ไม่มีแล้ว และข้อความห้ามทำลาย asset 43 ครั้ง ยังไม่ยืนยันสาเหตุ ดู `playmode-prefs.onpyf9.log`, `after-tutorial.png` และ `after-options.png` ในโฟลเดอร์รอบนี้
+- ออก Play Mode และปิด Editor ด้วย exit 0 ตรวจ SHA-256 ตรงก่อนทดสอบครบ 370 ไฟล์ ไม่ได้ทดสอบเสียงหรือ Android ยังไม่ผ่าน G3 ครั้งหน้าตรวจการรับเมาส์ใน UIManager และสถานะ _panelStateOn ก่อน MainMenu.Tutorial และ Options
+
+## 2026-12-21 23:56 | Codex (GPT-6)
+
+- ก่อนแก้ใน `.work/play.WFvd6e/playmode-prefs.Lb9G9i.log` ตัวตรวจชั่วคราวพบ MouseDown/Up และ ray ตรงปุ่ม Tutorial กับ Options แต่ `blockInput=false` และจำนวน pointer เป็นศูนย์ เพราะ `AUTO_TOUCHPAD` เรียกเฉพาะ PollTouchpad ในโค้ด Android
+- เพิ่มกฎ Roslyn ใน `LegacySyntax.cs` ให้ AUTO เลือกเมาส์ก่อนจัดสรร pointer เฉพาะ Editor ที่ไม่มี touch ไม่แก้ MainMenu หรือระบบสิทธิ์ ผล overlay ต่างเฉพาะ UIManager ใช้ไฟล์จาก `menu-test/compile/source-overlay` ในสำเนา `code-import` แทนไฟล์ที่ใส่ตัวตรวจชั่วคราวแล้ว คอมไพล์ผ่าน ตรวจ 51 ฉากไม่พบ missing scripts เทสต์ Python 27 รายการผ่าน และตรวจเงื่อนไขเลือก pointer แบบจำลอง 24 กรณีผ่าน
+- Play Mode จาก sceneLoader ด้วย PlayerPrefs ใหม่บน Linux ผ่าน Startup → MainMenu คลิกเข้า Tutorial ได้สองรอบ ลูกศรถัดไปและย้อนกลับเปลี่ยนหน้าได้ Esc → Yes กลับเมนูและ Options → Resume ทำงาน ดู `playmode-prefs.zzAu2v.log` กับภาพใน `menu-test/` ออกจาก Editor ด้วย exit 0 ตรวจ 370 ไฟล์ตรง baseline ยังไม่ผ่าน G3 ต้องตรวจภาพเมนูเป็นแถบ ข้อผิดพลาด SpriteRoot และ FB.Init รวมถึงเสียงและการเล่นต่อถึงหน้าบาร์ ยังไม่ทดสอบ Android
+
+## 2026-12-22 00:16 | Codex (GPT-6)
+
+- ถอด Facebook และ Twitter ในขั้นย้ายโค้ดและเตรียมโปรเจกต์ใหม่ด้วย `--repair-syntax` เอาสคริปต์เฉพาะบริการ 34 ไฟล์และ IFacebook.dll ออก ตัดการเริ่ม SDK การล็อกอินและการแชร์ออกจากโค้ดที่ใช้ร่วมกัน ลบทรัพยากร 15 รายการและ GameObject 26 ตัวใน Startup, MainMenu และ AchievementPanel รักษาไอคอน Google และการแจ้งคะแนนในเกม ไม่แก้ XAPK ต้นฉบับ การตรวจสิทธิ์ หรือข้อมูลทดสอบเดิม
+- ใช้สำเนาใหม่ `.work/play.WFvd6e/no-social/code-import` สำหรับงานต่อ เทสต์ Python 35 รายการผ่าน Roslyn ไม่มี error และ Unity 6000.3.28f1 คอมไพล์ 503/503 ไฟล์ ปลั๊กอิน 4 ตัว ตรวจ 51/51 ฉากไม่มี missing scripts และ `achievementDismissButtonReady` เป็นจริงใน `no-social/verified-scenes.json` ยืนยันการผูกปุ่มปิดจากพรีแฟบ ยังไม่ได้เล่นจนปลดล็อกความสำเร็จ ไม่พบชื่อบริการใน Assets, Packages, ProjectSettings หรือ DLL ที่ตรวจ 7 ไฟล์
+- Play Mode บน Linux แบบตัดเครือข่ายและแยก PlayerPrefs ผ่าน sceneLoader → Startup → MainMenu เหลือปุ่ม Google โดยไม่มีปุ่มของสองบริการ เข้า Tutorial ได้ 2 รอบ เปลี่ยนหน้าและย้อนกลับได้ Esc → Yes และ Options → Resume ใช้งานได้ ไม่พบ FB.Init หรือ exception เดิมใน `playmode-prefs.fS1sYB.log` ภาพอยู่ใน `no-social/` ออกจาก Editor ด้วย exit 0 ไฟล์ฉาก พรีแฟบ และ .meta 370 ไฟล์ตรงกับชุดหลังตัดระบบแชร์ก่อนเปิด Unity ทุกไบต์
+- G3 ยังไม่ผ่าน พื้นหลังเมนูเป็นแถบและมีข้อความ Destroying assets จาก SpriteRoot ต้องตรวจภาพ เสียง และการเล่นถึงหน้าบาร์ต่อ ยังไม่ได้ตรวจ Google Play หรือการซื้อสินค้าออนไลน์ ยังไม่ได้สร้างหรือทดสอบ APK บน Android
+
+## 2026-12-22 00:25 | Codex (GPT-6)
+
+- แก้เฉพาะปัญหาทำลาย shared mesh ใน `LegacySyntax.cs` ทั้ง SpriteRoot และ SpriteText กฎ Roslyn ตรวจรูปแบบเดิมแล้วเอาการเก็บและทำลาย oldMesh ออก คงการปลด sharedMesh, Init ของ managed sprite และการคืน Mesh ที่สร้างตอนเล่นไว้ ผลจากการเตรียมโปรเจกต์ใหม่ต่างเพียงสองสคริปต์ นำสองไฟล์นี้เข้า `.work/play.WFvd6e/no-social/code-import` โดยไม่แตะต้นฉบับ ผล overlay ล่าสุดอยู่ใน `no-social/sprite-test/final/source-overlay`
+- Roslyn และ Unity 6000.3.28f1 คอมไพล์ผ่าน Python 35 รายการผ่าน ตรวจ 51 ฉากไม่พบ missing scripts ปุ่มปิด AchievementPanel ยังผูกเมธอดถูกต้อง Play Mode บน Linux แยกเครือข่ายและ PlayerPrefs ลำดับฉากและคลิกตรงกับรอบก่อน เข้า Tutorial สองรอบและ Options → Resume ได้ ตรวจถึงตอนออกจาก Editor (exit 0) เทียบ `playmode-prefs.fS1sYB.log` กับ `playmode-prefs.iTjEq5.log` พบ Destroying assets ลดจาก SpriteRoot 78 และ SpriteText 32 เหลือ 0 ทั้งคู่ ไม่มี exception ไฟล์ Assets อีก 22,838 ไฟล์รวมฉาก พรีแฟบ และ .meta ตรงกับก่อนแก้ทุกไบต์ หลักฐานใน `no-social/sprite-test/`
+- ยังไม่ผ่าน G3 ตามลำดับที่ผู้ใช้กำหนด ข้อถัดไปคือพื้นหลังเมนูเป็นแถบ ยังพบคำเตือนเดิมเรื่อง DontDestroyOnLoad บนวัตถุที่ไม่ใช่ root และชื่อไฟล์ StreetLamp/Streetlamp ต่างเฉพาะตัวพิมพ์ ยังไม่ได้ทดสอบ Android
+
+## 2026-12-22 00:40 | Codex (GPT-6)
+
+- แก้ข้อ 2 ใน `prepare_code_probe.py` เฉพาะสำเนา code-import เปลี่ยนวัสดุพื้นหลัง MainMenu 4 ตัวจากเชเดอร์ทึบที่ตัวส่งออกสร้างไปใช้ built-in ID 10752 และ 203 ตามที่ตรวจจาก Unity 6000.3.28f1 เปิด alpha จาก PNG กรอบและโลโก้ผ่าน .meta อีก 2 ไฟล์ ภาพต้นฉบับไม่เปลี่ยน รอบแรกแก้เฉพาะกรอบแล้วแถบบนยังอยู่จนคืน alpha ของโลโก้
+- กด Play รอบสองใน Editor เดิมพบ Startup หยุดที่ GameManager.AddUIManager เพราะเทมเพลตไม่มีแท็ก เกิดซ้ำได้ 2 ครั้ง คืนแท็ก MenuObject และ UIManager ตามต้นทางให้สำเนาทดลองแล้ว ทดสอบ Play สองครั้งติดกันบน Linux ใน `.work/play.WFvd6e/no-social/code-import` ผ่าน เข้า Tutorial กลับเมนูและ Options → Resume เห็นพื้นหลังครบทั้ง 3 ครั้งที่เข้าเมนู ไม่มี exception, shader error หรือ Destroying assets ใน `playmode-prefs.g97MJC.log` ปิด Editor ด้วย exit 0 หลักฐานใน `no-social/bg-test/` ภาพ `main-menu-game.png`
+- เทสต์ Python 36 รายการผ่าน Unity ตรวจ 51 ฉากไม่มี missing scripts ตรวจ 22,840 ไฟล์ใน Assets ต่างเพียง 6 ไฟล์ตามข้างต้น ทั้งหกและ TagManager ตรงกับสำเนาที่สร้างซ้ำ ฉาก พรีแฟบ และ .meta 370 ไฟล์ตรง baseline หน้า Credits แสดงโลโก้ได้แต่พื้นหลังส่วนนั้นยังมีบล็อกสีผิดปกติ ยังไม่แก้ฉากอื่น ยังไม่ผ่าน G3 ถัดไปข้อ 3 ตรวจเสียงและทดสอบ New Game ถึงหน้าบาร์ ยังไม่ได้ทดสอบ Android
+
+## 2026-12-22 00:50 | Codex (GPT-6)
+
+- แก้พื้นหลัง Credits ในกฎเตรียม code-import และสำเนาทดลอง ใช้ Unlit/Texture สำหรับ CreditsBackground และ Legacy Shaders/Particles/Alpha Blended สำหรับ CreditsAlpha, CreditsAlpha2 และ CreditsWindowBlink บล็อกสีส้มที่บังอาคารหายแล้ว เทียบ 22,840 ไฟล์ใน Assets พบต่างเพียงบรรทัด m_Shader ในวัสดุ 4 ไฟล์ของ Credits ผลตรงกับการสร้างซ้ำและฉาก พรีแฟบ พร้อม .meta ทั้ง 370 ไฟล์ตรง baseline
+- ทดสอบ Unity 6000.3.28f1 บน Linux เล่นเครดิต 399 รายการจนกลับ MainMenu เองภายในประมาณ 328 วินาที เก็บภาพระหว่างเลื่อน เห็นท้องฟ้า เมฆ แนวตึกและไฟหน้าต่างปกติ เปิดซ้ำแล้วกด Esc กลับเมนูได้ ปิด Editor ด้วย exit 0 ไม่พบ exception, shader error หรือ Destroying assets ใน playmode-prefs.B3F4PU.log ดูภาพใน .work/play.WFvd6e/no-social/credits-test/ เช่น credits-second.png และ roll-71.png
+- Python ผ่าน 38 รายการ รวมตรวจการผูกวัสดุและหยุดก่อนเขียนเมื่อเชเดอร์ไฟหน้าต่างผิดตัว ตรวจ Unity 51 ฉากไม่พบ missing scripts ยังไม่ได้เทียบเอฟเฟกต์พลุแบบเก่ากับต้นฉบับหรือทดสอบบน Android ยังไม่ผ่าน G3 งานข้อ 3 คือทดสอบเสียงและเล่น New Game ถึงหน้าบาร์
+
+## 2026-12-22 05:02 | Codex (GPT-6)
+
+- ทดสอบข้อ 3 บางส่วน Unity 6000.3.28f1 บน Linux ไม่มีการ์ดเสียง รอบก่อน FMOD ทำงานแบบไม่มีเสียง รอบนี้ใช้ PulseAudio และ ALSA ในพื้นที่ทดสอบแยก วัด PCM สเตอริโอ 48 kHz จาก larry.monitor เทียบกับ AudioSource และไฟล์เสียงจริง ยืนยันเพลงเมนู เพลงตรวจอายุ UI_Select และเสียงพูด Tutorial ปิด Music และลด Volume ถึงศูนย์ได้สัญญาณเงียบ เปิดคืนมีเสียง ทดสอบทั้ง Voice Only, Voice & Subtitles และ Subtitles Only แยกต่างหาก ตรวจไฟล์ 6,905 MP3 และ 267 WAV ตรงกับข้อมูลในเกมเดิมทุกไบต์และถอดรหัสจนจบด้วย libsndfile ไม่ได้เล่นครบทุกไฟล์ในเกมหรือฟังผ่านลำโพงจริง
+- พบ NullReferenceException ใน TutorialScene.ConfirmQuit เมื่อปิดเสียงพูด แก้กฎ Roslyn ใน LegacySyntax.cs ให้ตรวจตัวเล่นเสียงก่อน Pause, UnPause และลดระดับเสียงช่วงออก ทดสอบ Esc → No/Yes ผ่านทั้งแบบมีและไม่มีเสียงพูด วัดการเล่นต่อได้ตำแหน่ง 1.63 วินาทีในคลิปเดิม ไม่มี exception ในรอบหลังแก้ Python 38 รายการผ่าน Unity ตรวจ 51 ฉากไม่มี missing scripts ใน Assets ต่างเพียง TutorialScene.cs จากก่อนรอบนี้ เก็บหลักฐานใน .work/play.WFvd6e/no-social/audio-test/ ดู audio-results.txt, audio1.tsv, audio2.tsv, allclips.json และภาพรอบทดสอบ ปิด Editor, เครื่องบันทึกและอุปกรณ์จำลองแล้ว ถอดตัววัดชั่วคราวจาก Assets แล้ว
+- เริ่ม New Game จากเมนูและถึง AgeVerification จอเลือกช่วงอายุเท่านั้น ยังไม่ผ่าน G3 รอคำตอบช่วงอายุจากผู้ใช้ก่อนเริ่มผ่านหน้าดังกล่าวตามปกติ ไม่เลือกแทนหรือข้ามขั้น ตอนทำต่อใช้โปรเจกต์ no-social/code-import ตามเดิมและตัวช่วยใน audio-test/ ตรวจจนถึง Room100BarExterior รวมอินพุต ภาพ และเสียงจริง อย่าใช้ภาพ Tutorial แทน ยังไม่ได้ทดสอบ Android
+
+## 2026-12-22 11:11 | Codex (GPT-6)
+
+- ข้อ 3 ทดสอบ Unity 6000.3.28f1 บน Linux แบบออฟไลน์จาก sceneLoader ผ่าน Startup → MainMenu → New Game เลือกช่วงอายุที่ผู้ใช้แจ้งและตอบคำถามตามหน้าจอ → Room100BarExterior โดยไม่แก้การตรวจสิทธิ์หรือข้ามขั้นตอน ถึงหน้าบาร์ Lefty’s จริง แท็กซี่มาส่งแล้วขับออก เลือกรูปตาดูดาวที่ทางเท้าแล้วได้ยินจากสัญญาณที่บันทึกว่ามีเสียงผู้บรรยายตรงกับข้อความ เปลี่ยนเป็นรูปขา เดินไปทางขวาและกลับจาก x=1.00 → 8.05 → 1.01 หลังเหตุการณ์สุนัขกด Resume เดินไปหน้าประตู x=-6.96 ตัววัดรายงาน nav=True เปิด Play ซ้ำเข้า Tutorial เห็นฉากและมีเพลงกับเสียงพูด
+- รอบแรก Unity อ่าน NavMesh เก่าไม่ได้ เพิ่ม tools/phase3/BarExteriorNavigation.cs สร้างทางเดินเฉพาะ Room100BarExterior จาก WalkArea กับ TelephonePoleCollision และคืนทรัพยากรเมื่อออกจากฉาก คืนแท็กเดิมอีก 4 ค่า รอบสองหลังเหตุการณ์สุนัขรับคลิกแต่ไม่เดิน เปลี่ยนกฎ LegacySyntax.cs ให้ CancelInteraction ของ PlayerController ยกเลิกเส้นทางด้วย ResetPath แทน Stop ทดสอบซ้ำผ่าน การเปลี่ยนคำสั่งนี้มีผลทุกฉาก แก้วัสดุในสำเนาทดสอบเฉพาะฉากหน้าบาร์ เศษกระดาษ และท่ายืน เดิน ตอบสนองของ Larry ในรอบสามเปลี่ยนจาก Transparent/Diffuse ที่มืดเกินไปเป็น Unlit/Transparent ด้วย Refresh ระหว่าง Play แล้วเทียบไฟล์กับผลสร้างใหม่ตรงกัน มีกรอบดำชั่วครู่ตอนสุนัขปรากฏครั้งแรกใน dog3.png หายเองใน dog4.png ยังไม่ได้เทียบความสว่างกับเกมเดิม
+- หลักฐานใน .work/play.WFvd6e/no-social/bar-test/ ดู third.path, third.tsv, arrival.png, look-star.png, right.png, bar-front.png, tutorial3.png, bar-audio.wav และ sound3.txt เอาต์พุต PCM จำลอง 48 kHz สเตอริโอเทียบเสียงพูดผู้บรรยายและ Larry ได้ค่าสหสัมพันธ์ 0.83–0.96 เสียงแท็กซี่ในเสียงผสม 0.32–0.49 ระดับแตะขีดสูงสุด 5 ตัวอย่างช่วงรถมาถึงใน 160 วินาที ควรฟังซ้ำบนเครื่องจริง ยังไม่ได้ปรับระดับเสียงเกม ถอดตัววัดและปิด Editor กับระบบเสียงและจอทดสอบแล้ว
+- ตรวจ Unity อีกครั้งหลังถอดตัววัด RunCodeImport 504/504 สคริปต์ คืนรายการฉากแล้ว RunSceneAudit 51 ฉาก ไม่มี missing script ไฟล์อ้างอิง 370 ไฟล์ตรงเดิม Python 38 รายการผ่าน git diff --check ผ่าน รอบสุดท้ายไม่มี exception, shader error หรือข้อผิดพลาด NavMesh และ FMOD ยังมีคำเตือนเดิมเรื่องชื่อไฟล์ต่างกันแค่ตัวพิมพ์และการเชื่อมต่อบริการ Unity ขณะออฟไลน์ ยังไม่ทดสอบในบาร์หรือ Android ยังไม่ผ่าน G3 ไม่ commit/push ถัดไปหากขยายเส้นทางให้ตรวจการเปลี่ยนฉากผ่านประตูและ NavMesh ห้องถัดไป
+
+## 2026-12-22 11:43 | Codex (GPT-6)
+
+- ทดสอบตามคำขอใน Unity 6000.3.28f1 บน Linux ออฟไลน์ เริ่มจาก sceneLoader ผ่าน New Game และขั้นตอนตรวจอายุในเกมตามปกติ เดินจาก Room100BarExterior ผ่าน Door ไป Room110BarInterior สำเร็จ ตอนยืนผู้บรรยายให้หาที่นั่ง ใช้มือคลิก Stool แล้วใช้คำสั่งคุยกับ Lefty เปิดเมนูได้ ยืนยันเสียงพูด Larry และ Lefty ในเอาต์พุต PCM จำลองด้วยการเทียบคลื่นเสียง (0.988 และ 0.977 สำหรับบทแรก)
+- เปลี่ยน BarExteriorNavigation.cs เป็น BarNavigation.cs และอัปเดตรายการไฟล์ที่ใช้สร้างสำเนาทดสอบ ใช้ WalkArea และกล่อง Block_ 5 ชิ้นของห้องในบาร์สร้าง NavMesh เพิ่มจากภายนอก ปรับวัสดุ BarInterior 3 ชั้นกับ LarrySitStool1Mat ในขั้นเตรียมสำเนา รอบแรกเลือก Whiskey แล้วคลิกทะลุไป BackdropCollision ขณะเกมหยุดเวลา แก้กฎ LegacySyntax.cs ให้ UIManager.Update เรียก Physics.SyncTransforms ก่อน DispatchInput เมื่อ timeScale เป็น 0 แล้วสร้างสำเนาและเล่นใหม่ คลิกถูก 7_WhiskeyButton ได้ 100 คะแนน กด Resume รอ Lefty เสิร์ฟแล้วตรวจรายการจาก Wallet,BreathSpray เป็น Wallet,BreathSpray,Whiskey เลือกแก้วผ่าน PickUp ได้ ลุกจากเก้าอี้ เดินออกทาง ExitToExterior และกลับเข้าบาร์อีกครั้งยังมีวิสกี้หนึ่งแก้ว sel=Whiskey ใช้ Look อ่านคำบรรยายได้ ระหว่างตัวละครอื่นพูดอาจต้องรอให้จบหรือคลิกปิดบทพูดก่อน
+- หลักฐานใน .work/play.WFvd6e/no-social/interior-test/ ดู inside.path รอบแรก และ fixed.path, fixed.tsv, inputs.txt, inside2.png, speak2.png, points.png, inventory-return.png, inspect.png, lefty-dialogue.wav, audio-match.txt รอบแก้ ไม่พบ exception, ข้อผิดพลาด NavMesh, เชเดอร์ หรือข้อความสร้าง manager ซ้ำในรอบหลัง ยังมีคำเตือนเดิมจาก Unity เรื่องชื่อไฟล์ต่างกันเฉพาะตัวพิมพ์และบริการออนไลน์ ใช้ no-social/code-import ต่อได้ ปิด Editor จอและเสียงจำลอง ถอดตัววัดออกแล้ว ตรวจ RunCodeImport 504/504 และคืนรายการฉากเดิม RunSceneAudit 51 ฉาก ไม่มี missing script ตรวจไฟล์อ้างอิง 370 ไฟล์ผ่าน ไฟล์ที่ปรับตรงกับการสร้างซ้ำและรักษา GUID เดิมของสคริปต์ทางเดิน Python ผ่าน 39 รายการ git diff --check ผ่าน
+- ยังไม่ผ่าน G3 ยังไม่ commit/push ทดสอบเฉพาะการรับของจากการสั่งเครื่องดื่มและการคงของเมื่อเปลี่ยนห้อง ยังไม่ได้ลอง Save/Load, เก็บของจากพื้น หรือ Android หากทดสอบต่อให้ลองบันทึกและโหลดพร้อมวิสกี้ แล้วตรวจการส่งของให้ตัวละครในห้องถัดไป
+
+## 2026-12-22 12:40 | Codex (GPT-6)
+
+- ผู้ใช้ขอไฟล์ portable Linux สำหรับลองเล่นส่วนตัว สร้าง Unity 6000.3.28f1 StandaloneLinux64 แบบ Mono, OpenGL Core, Windowed 1280×720 รวม 51 ฉากจากสำเนา no-social/code-import แยกใน .work/play.WFvd6e/no-social/portable-linux/project ไม่แก้ต้นฉบับหรือการตรวจสิทธิ์ ไฟล์ส่งมอบ /workspace/shared/downloads/Larry-Linux-x86_64.tar.gz ขนาด 336009568 ไบต์ SHA-256 450f588f56a43c764b5fa043e570048dec96e0de24e977e979fd888444aecda1 มี .sha256 ข้างกัน ให้แตกแล้วรัน ./play.sh เก็บข้อมูลใน userdata ภายในโฟลเดอร์เกม
+- การเปลี่ยนแปลงเฉพาะสำเนา Linux ดู desktop.py, retired.py, mesh-names.py, platform.py และ project/Assets/Editor/LinuxPortableBuild.cs ใน portable-linux รอบแรกจอดำจากสคริปต์ firstpass หลุดใน Player จึงย้าย Assets/Plugins/Assembly-CSharp-firstpass พร้อม .meta ไป Assets/LegacyControls และกำหนด Larry.LegacyControls.asmdef ใช้เมาส์และคีย์บอร์ดบน Linux ถอด GUILayer และระบบอนุภาคที่ Unity เลิกใช้รวม 129 คอมโพเนนต์ เปลี่ยนชื่อไฟล์ Mesh ชนกันเฉพาะตัวพิมพ์ 3 คู่พร้อม .meta โดยคง GUID พบ Android JNI exception ตอนเมนูจึงงดเรียก Google Play และซ่อนปุ่มบริการเฉพาะ Linux บิลด์สุดท้าย release.log ผ่าน 0 errors, 160 warnings มีคำเตือนโค้ดเก่า รอบสร้างใหม่พบ prefab ร้านค้าเก่าที่ไม่มีสคริปต์ใน Resources ยังไม่แก้ส่วนร้านค้า
+- ตรวจแตกไฟล์เทียบ SHA-256 ทุกไฟล์ 186 รายการ เปิด play.sh จาก path มีช่องว่างบน Linux x86-64 แยกเครือข่ายและข้อมูลผู้เล่น ผ่านเมนู → Tutorial → Esc → Yes → New Game ตรวจอายุในเกม → หน้าบาร์ → เดินเข้าบาร์ได้ ตรวจ PCM สเตอริโอ 48 kHz และ Player.log ไม่มี exception, missing script หรือ NavMesh error ในเส้นทางนี้ ปิดเกมและอุปกรณ์จำลองแล้ว ดู player.log, menu.png, tutorial.png, arrival.png, bar.png ไม่ได้ทดสอบทุกห้อง บันทึกและโหลด หรือ Android งานนี้ไม่ถือว่าผ่าน G3 และไม่ commit/push
+
+## 2026-12-22 13:11 | Codex (GPT-6)
+
+- เปิดสำเนา Linux Portable ที่ตรวจ SHA-256 ตรงกับรายการบิลด์เดิม ใช้ข้อมูลผู้เล่นแยก กด New Game แล้วจับภาพหน้าคำเตือนและหน้าเลือกช่วงอายุ 1280×720 ตามคำขอที่ /workspace/shared/downloads/Larry-age-warning.png และ Larry-age-check.png ภาพจริงค่อนข้างมืด ไม่ได้ปรับภาพ ไม่ได้เลือกอายุหรือทดสอบเกมต่อ ปิดเกมและจอทดสอบแล้ว ไม่แก้โค้ดหรือแพ็กเกจ
+
+## 2026-12-22 13:31 | Codex (GPT-6)
+
+- แก้ภาพมืดทั้งสองหน้าของ AgeVerification ใน prepare_code_probe.py ตัวแทน Unlit-Normal ที่ได้จากการส่งออกใช้ Lambert จึงรับแสงฉากเพียง 0.2 เปลี่ยนเฉพาะ AgeVerificationBGSmallMat และ AgeVerificationBGLargeMat เป็น Unlit/Texture ของ Unity หลังตรวจ GUID ภาพเดิม คง shader ที่ใช้ร่วมกัน ต้นฉบับ และระบบตรวจอายุไว้
+- เพิ่มการทดสอบขอบเขตการเปลี่ยนและกรณีภาพสลับกัน ชุดทดสอบผ่าน 41 รายการ เทียบ Assets ก่อนใช้ใน Editor และ Linux ต่างเฉพาะสอง material ตรวจ 51 ฉากใน Editor ไม่พบสคริปต์หายและตรวจ baseline ผ่าน บิลด์ Linux 0 errors มี 313 warnings รวมปัญหาเดิมของ prefab ร้านค้า
+- เก็บบิลด์เดิมไว้ แพ็ก /workspace/shared/downloads/Larry-Linux-x86_64-age-fix.tar.gz พร้อม .sha256 (c5f35b10cab8cc5ebd1522b48473c3e711c3d68e39e51ba46924458b36181ed5) ตรวจแตกไฟล์ตรงทั้ง 186 ไฟล์ เปิด play.sh ด้วยข้อมูลผู้เล่นแยก กด New Game จับภาพจริง Larry-age-warning-fixed.png และ Larry-age-check-fixed.png ที่ 1280×720 ในโฟลเดอร์เดียวกัน กระดาษที่ (755,515) จาก RGB (48,44,37) เป็น (241,222,187) หยุดก่อนเลือกอายุ ปิดเกมและจอทดสอบแล้ว ยังไม่ได้ทดสอบเส้นทางถัดไปด้วยบิลด์นี้ ยังไม่ผ่าน G3
+
+## 2026-12-22 13:49 | Codex (GPT-6)
+
+- ตรวจ Shader ต้นฉบับใน sharedassets เทียบสำเนา 16 ตัว พบ Lambert dummy 10 ตัว อีก 6 ตัวตรงกับต้นฉบับ เพิ่ม shader_repair.py ที่ขั้นเตรียม code-import พร้อมรายงาน shaderRepair และกฎทดสอบ แก้ 259 Material จาก 509 รายการด้วย built-in ที่ตรวจ ID ใน Unity 6000.3.28f1 แล้ว เอา dummy มาตรฐาน 6 ตัวออกจากสำเนาหลังตรวจการอ้างอิง ปรับ Shader.Find ใน MaterialTintAnim และคืน alpha ของ PNG อีก 18 ภาพ คงภาพต้นฉบับและการแก้เฉพาะฉากเดิม
+- คืนอีก 4 ตัวด้วย Scroll, Arc และ Glow จากพฤติกรรม GLES ของเกม คง properties, GUID, เวลา UV, vertex color, blend และ ZWrite ตรวจการเปลี่ยนภาพบนวัตถุทดสอบ 2 เวลาใน Editor ครบทั้ง 4 แบบ เทียบภาพกระดาษคงที่ 0 พิกเซลเปลี่ยน ครั้งแรกระนาบสีขาวทำให้ฟองน้ำสว่างเต็ม จึงทดสอบซ้ำโดยใช้สีจุดยอด 0.25 เพื่อตรวจการเคลื่อนไหว ยังไม่ได้ยืนยันภาพทุกเฟรมกับเครื่องเดิม
+- Glass ของ NavMeshTesting ตรงต้นฉบับแต่ Unity 6 ไม่รองรับ TexGen และ Matrix เดิม ทดลองแทนด้วย cubemap แล้วพบว่า Unity เติมสีเทา 128 แม้ตั้งค่าเริ่มต้นดำ ทำให้จุดเกิดสว่าง จึงตรวจว่าไม่มี cubemap ก่อนตัดเฉพาะรอบวาดสะท้อนของวัสดุนี้ คง diffuse โปร่งใส ตรวจซ้ำหน้าคาสิโนแล้วแสงส่วนเกินหาย
+- ชุดทดสอบ 3+13+32 ผ่าน 48 รายการ ตรวจเทียบไฟล์ Shader, Material, meta ของ PNG และ MaterialTintAnim ทั้ง Editor และ Linux ตรงกับการเตรียมใหม่ ไม่มี dummy ตรวจ 51 ฉาก 0 missing scripts และ baseline ผ่าน เรนเดอร์กล้องใน Editor OpenGL llvmpipe ครบ 51 ฉาก ไม่มีพิกเซลชมพูจัดตามเกณฑ์ที่สแกน Startup ดำก่อนสคริปต์ใส่ภาพ ดู .work/play.WFvd6e/no-social/portable-linux/shader-fix/ ที่ final-render.log, frames/materials.tsv, motion.log และ final-audit.log
+- บิลด์ Linux สุดท้ายสำเร็จ 0 errors ไม่มี Shader warning เหลือคำเตือนสคริปต์ prefab ร้านค้าเดิม 311 รายการ แยกไฟล์ /workspace/shared/downloads/Larry-Linux-x86_64-shaders.tar.gz พร้อม .sha256 (a2f1d2a65d3861959b73ead5e7fd075f96d40600950d38c8618258d6f6f53a23) ตรวจแตกไฟล์ครบ 186 ไฟล์ เปิด play.sh ถึงเมนูและ New Game หน้าเลือกอายุเหมือนภาพที่แก้ก่อนหน้าทุกพิกเซล RGB หยุดก่อนตอบอายุ ปิดเกมและจอทดสอบแล้ว ยังไม่ได้เล่นครบทุกห้องหรือทดสอบ Android ไม่ถือว่าผ่าน G3
+
+## 2026-12-22 14:11 | Codex (GPT-6)
+
+- ตรวจโค้ด Android รุ่น 1.50 ในสำเนา code-import ตามคำถามเรื่องซื้อไอเท็ม พบ IAPManager ใช้ sku_game เพียงรายการเดียวในเส้นทางซื้อผ่าน Google และบันทึกสิทธิ์เกมเมื่อสำเร็จ TaxiInExterior ตรวจสิทธิ์เมื่อเรียกแท็กซี่ ส่วน NPCClerk ตรวจ TotalMoney ในเกมสำหรับสินค้า ไม่ได้เรียกบริการชำระเงินหรือทดสอบซื้อจริง ไม่แก้โค้ดหรือสิทธิ์
+
+## 2026-12-22 14:16 | Codex (GPT-6)
+
+- ตรวจขอบเขตการรองรับเกมเต็มในพอร์ต พบเฉพาะ XAPK รุ่น 1.50 รหัส 449 แบบทดลองพร้อมซื้อเกมเต็ม ยังไม่มีผลทดสอบกู้สิทธิ์หรือรุ่นเต็มที่ไม่ต้องใช้ IAP แผนข้อ 0 เสนอ application ID ใหม่ จึงยังสรุปไม่ได้ว่าจะคืนสิทธิ์จาก Google Play ของแอปเดิมได้ การเล่นต่อผ่านจุดตรวจสิทธิ์ยังเป็นข้อจำกัด ไม่แก้ระบบซื้อ เซฟ โค้ดเกม หรือบิลด์
+
+## 2026-12-22 14:19 | Codex (GPT-6)
+
+- ตรวจแนวทางคืนสิทธิ์เดิมผ่าน Google Play หลังเกมถูกถอดจากร้าน ตรวจ XAPK ในโปรเจกต์พบ APK, OBB, icon.png และ manifest.json เท่านั้น OBB มี 14,805 รายการใน assets/bin/Data ไม่พบเซฟส่วนตัว ไฟล์ที่ใช้ทดสอบ Linux เป็นโปรไฟล์ใหม่จึงไม่สะท้อนการซื้อของบัญชีเดิม
+- ตรวจ GameManager และ SaveLoadMenu พบเส้นทางอ่านเซฟ XML พร้อมรูป PNG ชื่อเดียวกันและข้อมูลสถานะเดิม รวมถึงการโหลดผ่านบริการเก่า ยังไม่ยืนยันการกู้สิทธิ์ผ่านพอร์ตที่เปลี่ยน application ID ยังไม่ได้รับเซฟหรือทดสอบกับเครื่องเก่า ถัดไปตรวจสำเนาเซฟเดิมถ้ามี ไม่เปลี่ยนการตรวจสิทธิ์หรือแก้เกม
+
+## 2026-12-22 14:22 | Codex (GPT-6)
+
+- ยังทดสอบกับเครื่องหรือเซฟเดิมไม่ได้ ใช้ REA 6.10.1 ตรวจเอกลักษณ์ Assembly-CSharp.dll แบบอ่านอย่างเดียว ทดสอบ 4 เมธอดจากสำเนา C# ของระบบตอบกลับรายการซื้อและเรียกแท็กซี่ใน Mono แยกเครือข่าย ใช้ตัวนับแทนเกม ร้านค้า UI และรถ ผ่าน 7/7 กรณี เฉพาะผลจำลองซื้อสำเร็จตรงสินค้าเรียกรถ อีก 6 กรณีเรียกหน้าต่างซื้อ ดู .work/play.WFvd6e/no-social/entitlement-check.vshDJE/results.txt
+- ตรวจ SHA-256 ต้นฉบับ XAPK, APK, OBB, DLL และไฟล์ C# ทั้งสองก่อนและหลังตรงกัน ไม่มีการแก้สถานะซื้อในเกม ไม่ได้ทดสอบธุรกรรมจริง การแสดง UI การเดินทาง หรือการกู้สิทธิ์บน Android ARM64
+
+## 2026-12-22 14:24 | Codex (GPT-6)
+
+- ตรวจที่มาข้อความ Game purchased  False ใน Player.log ของ Linux Portable รุ่นแก้ Shader พบบรรทัด 83 ก่อนโหลดเมนูบรรทัด 86 และกด New Game บรรทัด 90 ตรงกับข้อความที่ GameManager พิมพ์จากสถานะขณะรันในโปรไฟล์ทดสอบแยก ผลนี้ไม่ยืนยันสถานะบัญชี Google Play ไม่ได้แก้โค้ดเกมหรือข้อมูลผู้เล่น
+
+## 2026-12-22 14:29 | Codex (GPT-6)
+
+- ตรวจเส้นทางโหลดสถานะการซื้อขณะเริ่มเล่นและการรับผลจากบริการเดิมแบบอ่านอย่างเดียว พักการตรวจตามคำขอ ยังไม่ได้ยืนยันสิทธิ์บน Android และไม่มีการแก้ระบบซื้อ
+- เตรียมคอมมิทระหว่างเฟสตามคำขอไปยัง origin/main ซึ่งเป็นสาขาหลักเพียงสาขาเดียวบนรีโมต ตรวจขอบเขตไฟล์และข้อมูลลับซ้ำก่อนส่ง เก็บรายละเอียดส่วนตัวของบันทึกร่างไว้ในเครื่อง รวมเฉพาะเครื่องมือ เทสต์ เอกสาร และกฎติดตามไฟล์ ชุดทดสอบเฟส 1–3 ผ่าน 3 + 13 + 32 รายการ ยังไม่ผ่าน G3 และยังไม่มี APK ARM64

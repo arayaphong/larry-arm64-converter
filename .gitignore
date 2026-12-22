@@ -34,3 +34,13 @@
 !/tools/phase3/test_prepare_code_probe.py
 !/tools/phase3/test_prepare_asset_probe.py
 !/tools/phase3/test_repair_prefab.py
+!/tools/phase3/social_assets.py
+!/tools/phase3/social_scenes.py
+!/tools/phase3/test_social_assets.py
+!/tools/phase3/test_social_scenes.py
+!/tools/phase3/BarNavigation.cs
+!/tools/phase3/shader_repair.py
+!/tools/phase3/test_shader_repair.py
+!/tools/phase3/Arc.cginc
+!/tools/phase3/Glow.cginc
+!/tools/phase3/Scroll.cginc

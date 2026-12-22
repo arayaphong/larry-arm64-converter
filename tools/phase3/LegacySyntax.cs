@@ -59,6 +59,29 @@ internal static class LegacySyntax
                     }), members.Length);
                 });
 
+            Rewrite(Firstpass, "UIManager", 2, RestorePointerInput);
+            Rewrite(Firstpass, "SpriteRoot", 3, DetachSharedMesh);
+            Rewrite(Firstpass, "SpriteText", 3, DetachSharedMesh);
+            RewriteFile(Firstpass + "/UniShare", "PlatformType", 2, root =>
+            {
+                var platforms = root.DescendantNodes().OfType<EnumDeclarationSyntax>()
+                    .Single(e => e.Identifier.ValueText == "PlatformType");
+                // Keep the explicit numeric values of the remaining serialized providers.
+                return Remove(root, platforms.Members.Where(m => IsRemovedProvider(m.Identifier.ValueText)));
+            });
+            Rewrite(Firstpass + "/UniShare", "OAuth", 12, (root, cls) => Remove(root,
+                cls.Members.OfType<FieldDeclarationSyntax>().Where(f =>
+                    f.Declaration.Variables.Single().Identifier.ValueText.Split('_').Last() is "FACEBOOK" or "TWITTER"),
+                cls.DescendantNodes().OfType<SwitchSectionSyntax>().Where(s =>
+                    s.Labels.Single() is CaseSwitchLabelSyntax { Value: MemberAccessExpressionSyntax value }
+                    && IsRemovedProvider(value.Name.Identifier.ValueText))));
+            Rewrite(Firstpass, "Linkedin", 1, (root, cls) =>
+            {
+                // The legacy LinkedIn success callback incorrectly reports the Twitter provider.
+                var wrong = cls.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+                    .Single(e => e.ToString() == "PlatformType.PLATFORM_TWITTER");
+                return (root.ReplaceNode(wrong, RenameMember(wrong, "PLATFORM_LINKEDIN")), 1);
+            });
             Rewrite(UnityScript, "AnimatedTextureUV", 2, (root, cls) =>
                 ComponentProperty(root, cls, "renderer", "material", "Renderer"));
             Rewrite(UnityScript, "AnimateLight", 1, (root, cls) =>
@@ -79,10 +102,33 @@ internal static class LegacySyntax
 
         void RewriteGame()
         {
-            Rewrite(Game, "PlayerController", 2, QualifyNavMeshAgent);
+            Rewrite(Game, "PlayerController", 3, (root, cls) =>
+            {
+                // Stop keeps the agent paused across subsequent SetDestination calls in Unity 6.
+                // Cancel only the interrupted walk so the next click can start a new route.
+                var (updated, count) = QualifyNavMeshAgent(root, cls);
+                var cancel = updated.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                    .Single(m => m.Identifier.ValueText == "CancelInteraction");
+                var stop = cancel.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                    .Single(call => call.ToString() == "m_LarryNavAgent.Stop()");
+                return (updated.ReplaceNode(stop, SyntaxFactory.ParseExpression("m_LarryNavAgent.ResetPath()")
+                    .WithTriviaFrom(stop)), count + 1);
+            });
             Rewrite(Game, "NPCThug", 1, QualifyNavMeshAgent);
             Rewrite(Game, "VerbOverrideBase", 1, QualifyNavMeshAgent);
-            Rewrite(Game, "FB", 1, DisableRemoteFacebookLoader);
+            Rewrite(Game, "MainMenu", 18, RemoveMenuSharing);
+            Rewrite(Game, "TutorialScene", 3, GuardOptionalNarration);
+            Rewrite(Game, "GameMenu", 1, (root, cls) => Remove(root,
+                cls.DescendantNodes().OfType<ExpressionStatementSyntax>().Where(s =>
+                    s.Expression is InvocationExpressionSyntax call && call.Expression.ToString() == "PlayerPrefs.SetInt"
+                    && call.ArgumentList.Arguments.First().Expression is LiteralExpressionSyntax key
+                    && key.Token.ValueText == "FBConnected")));
+            // Billing and Google Play still rely on the singleton's original connectivity check.
+            Rewrite(Game, "SocialManager", 16, (root, cls) => Remove(root,
+                cls.Members.Where(m => MemberName(m) is not ("instance" or "Awake" or "IsInternetConnected"))));
+            Rewrite(Game, "AchievementPanel", 25, RemoveShareControls);
+            Rewrite(Game, "AchievementsManager", 45, RetainLocalNotification);
+            Rewrite(Game, "InGamePointsManager", 1, RetainLocalNotification);
 
             foreach (var (type, field) in new[]
             {
@@ -141,13 +187,17 @@ internal static class LegacySyntax
 
         void Rewrite(string directory, string type, int expected,
             Func<CompilationUnitSyntax, ClassDeclarationSyntax, (CompilationUnitSyntax Root, int Count)> rule)
+            => RewriteFile(directory, type, expected, root => rule(root,
+                root.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == type)));
+
+        void RewriteFile(string directory, string type, int expected,
+            Func<CompilationUnitSyntax, (CompilationUnitSyntax Root, int Count)> rule)
         {
             string relative = $"{directory}/{type}.cs";
             var root = SyntaxFactory.ParseCompilationUnit(File.ReadAllText(Path.Combine(args[0], relative)));
             if (root.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
                 throw new InvalidDataException($"Cannot parse {relative}.");
-            var cls = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == type);
-            var (updated, count) = rule(root, cls);
+            var (updated, count) = rule(root);
             if (count != expected || updated.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
                 throw new InvalidDataException($"Expected {expected} valid edits in {relative}; got {count}.");
             files.Add(relative, (updated, count));
@@ -157,14 +207,16 @@ internal static class LegacySyntax
     private static CSharpCompilation CreateCompilation(string project, string referencesFile, string directory, string assembly,
         Dictionary<string, (CompilationUnitSyntax Root, int Count)> files)
     {
-        var trees = Directory.EnumerateFiles(Path.Combine(project, directory), "*.cs", SearchOption.AllDirectories)
+        // Resolve symbols against exactly the sources the compiler will see, without excluded SDKs.
+        var inventory = Path.Combine(Path.GetDirectoryName(referencesFile)!, "source-inventory.txt");
+        var trees = File.ReadLines(inventory)
+            .Where(path => path.StartsWith(directory + "/", StringComparison.Ordinal))
             .OrderBy(path => path, StringComparer.Ordinal)
-            .Select(path =>
+            .Select(relative =>
             {
-                string relative = Path.GetRelativePath(project, path).Replace('\\', '/');
                 return files.TryGetValue(relative, out var changed)
                     ? CSharpSyntaxTree.Create(changed.Root, path: relative)
-                    : CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: relative);
+                    : CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(project, relative)), path: relative);
             });
         var references = File.ReadLines(referencesFile).Select(path => MetadataReference.CreateFromFile(path));
         return CSharpCompilation.Create(assembly, trees, references,
@@ -299,6 +351,91 @@ internal static class LegacySyntax
             SyntaxFactory.ParseExpression($"GetComponent<{component}>()").WithTriviaFrom(original)), targets.Length);
     }
 
+    private static (CompilationUnitSyntax, int) DetachSharedMesh(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        // The initial sharedMesh belongs to the scene or another sprite. Keep Awake's
+        // detach and Delete's cleanup of the new runtime mesh, even on non-clones.
+        var methods = cls.Members.OfType<MethodDeclarationSyntax>();
+        var awake = methods.Single(m => m.Identifier.ValueText == "Awake");
+        var read = SyntaxFactory.ParseStatement("oldMesh = meshFilter.sharedMesh;");
+        var capture = awake.DescendantNodes().OfType<ExpressionStatementSyntax>()
+            .Single(s => SyntaxFactory.AreEquivalent(s, read));
+        var block = (BlockSyntax)capture.Parent!;
+        var next = block.Statements.IndexOf(capture) + 1;
+        if (next >= block.Statements.Count || !SyntaxFactory.AreEquivalent(block.Statements[next],
+                SyntaxFactory.ParseStatement("meshFilter.sharedMesh = null;")))
+            throw new InvalidDataException($"Expected shared mesh detachment in {cls.Identifier}.");
+
+        var field = cls.Members.OfType<FieldDeclarationSyntax>().Single(f => MemberName(f) == "oldMesh");
+        var (clean, count) = Remove(root, new SyntaxNode[] { field, capture });
+        bool sprite = cls.Identifier.ValueText == "SpriteRoot";
+        const string destroy = "UnityEngine.Object.Destroy(oldMesh);";
+        var legacy = SyntaxFactory.ParseStatement(sprite
+            ? "if (!managed) { if (Application.isPlaying) { if (!isClone) { " + destroy +
+              " } oldMesh = null; } } else if (m_spriteMesh != null) { Init(); }"
+            : "if (!isClone && Application.isPlaying) { " + destroy + " oldMesh = null; }");
+        var start = clean.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Start");
+        var cleanup = start.Body!.Statements.OfType<IfStatementSyntax>()
+            .Single(s => SyntaxFactory.AreEquivalent(s, legacy));
+        if (!sprite)
+            return (clean.RemoveNode(cleanup, SyntaxRemoveOptions.KeepNoTrivia)!, count + 1);
+
+        // Preserve the original else-if body for sprites owned by a SpriteManager.
+        var init = (IfStatementSyntax)cleanup.Else!.Statement;
+        var managed = init.WithCondition(SyntaxFactory.ParseExpression("managed && m_spriteMesh != null"));
+        return (clean.ReplaceNode(cleanup, managed.WithTriviaFrom(cleanup)), count + 1);
+    }
+
+    private static (CompilationUnitSyntax, int) GuardOptionalNarration(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        // SubtitlesOnly returns before PlayVoiceOver creates an AudioSource. The
+        // confirmation box and scene transition must also work without narration.
+        var methods = cls.Members.OfType<MethodDeclarationSyntax>();
+        var quit = methods.Single(m => m.Identifier.ValueText == "ConfirmQuit");
+        var update = methods.Single(m => m.Identifier.ValueText == "Update");
+        var pause = quit.Body!.Statements.Single(s => s.ToString() == "m_VoiceOver.Pause();");
+        var resume = update.DescendantNodes().OfType<ExpressionStatementSyntax>()
+            .Single(s => s.ToString() == "m_VoiceOver.Play();");
+        var fade = update.Body!.Statements.OfType<IfStatementSyntax>()
+            .Single(s => s.Condition.ToString() ==
+                "GameManager.GetInstance().GetSceneState() == eSceneState.TransitionOut && m_VoiceOver.volume > 0f");
+        var edits = new Dictionary<StatementSyntax, StatementSyntax>
+        {
+            [pause] = SyntaxFactory.ParseStatement("if (m_VoiceOver != null) m_VoiceOver.Pause();"),
+            [resume] = SyntaxFactory.ParseStatement("if (m_VoiceOver != null) m_VoiceOver.UnPause();"),
+            [fade] = fade.WithCondition(SyntaxFactory.ParseExpression("m_VoiceOver != null && " + fade.Condition)),
+        };
+        return (root.ReplaceNodes(edits.Keys, (statement, _) => edits[statement].WithTriviaFrom(statement)), edits.Count);
+    }
+
+    private static (CompilationUnitSyntax, int) RestorePointerInput(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        // The Android assembly's mixed poller reads touches only. Select the existing
+        // mouse path before Awake allocates pointer slots and binds the poller.
+        var methods = cls.Members.OfType<MethodDeclarationSyntax>();
+        var poller = methods.Single(m => m.Identifier.ValueText == "PollMouseAndTouchpad");
+        if (!SyntaxFactory.AreEquivalent(poller.Body, SyntaxFactory.ParseStatement("{ PollTouchpad(); }")))
+            throw new InvalidDataException("Expected the touch-only mixed poller in UIManager.");
+
+        var awake = methods.Single(m => m.Identifier.ValueText == "Awake");
+        var original = SyntaxFactory.ParseStatement(
+            "if (pointerType == POINTER_TYPE.AUTO_TOUCHPAD && !Application.isEditor) { pointerType = POINTER_TYPE.TOUCHPAD; }");
+        var selection = awake.Body!.Statements.Single(s => SyntaxFactory.AreEquivalent(s, original));
+        var fallback = SyntaxFactory.ParseStatement(
+            "if (pointerType == POINTER_TYPE.AUTO_TOUCHPAD && Application.isEditor && !Input.touchSupported)\n" +
+            "\t\t{\n\t\t\tpointerType = POINTER_TYPE.MOUSE;\n\t\t}");
+        var updated = root.InsertNodesBefore(selection, new[] { fallback.WithTriviaFrom(selection) });
+
+        // Menus such as Lefty's slide in after pausing time. No physics step
+        // will move their colliders into place before the next pointer raycast.
+        var update = updated.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "Update");
+        var dispatch = update.DescendantNodes().OfType<ExpressionStatementSyntax>()
+            .Single(s => s.Expression.ToString() == "DispatchInput()");
+        var sync = SyntaxFactory.ParseStatement("if (Time.timeScale == 0f) { Physics.SyncTransforms(); }");
+        return (updated.InsertNodesBefore(dispatch, new[] { sync.WithTriviaFrom(dispatch) }), 2);
+    }
+
     private static (CompilationUnitSyntax, int) QualifyNavMeshAgent(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
     {
         var targets = cls.DescendantNodes().OfType<IdentifierNameSyntax>()
@@ -309,25 +446,90 @@ internal static class LegacySyntax
             SyntaxFactory.ParseName("global::UnityEngine.AI.NavMeshAgent").WithTriviaFrom(original)), targets.Length);
     }
 
-    private static (CompilationUnitSyntax, int) DisableRemoteFacebookLoader(CompilationUnitSyntax root,
-        ClassDeclarationSyntax cls)
-    {
-        var loader = cls.Members.OfType<ClassDeclarationSyntax>()
-            .Single(type => type.Identifier.ValueText == "RemoteFacebookLoader");
-        var method = loader.Members.OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.ValueText == "LoadFacebookClass" && m.Modifiers.Any(SyntaxKind.StaticKeyword)
-                && m.ReturnType.ToString() == "IEnumerator" && SyntaxFactory.AreEquivalent(m.ParameterList,
-                    SyntaxFactory.ParseParameterList("(string className, LoadedDllCallback callback)")));
-        var verify = SyntaxFactory.ParseExpression("Security.LoadAndVerifyAssembly(www.bytes, authTokenWww.text)");
-        if (method.Body == null || method.Body.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Count(call => SyntaxFactory.AreEquivalent(call, verify)) != 1)
-            throw new InvalidDataException("Unexpected remote Facebook DLL verification path in FB.cs.");
+    private static bool IsRemovedProvider(string name)
+        => name is "PLATFORM_FACEBOOK" or "PLATFORM_TWITTER";
 
-        // The callback signals success only. End the coroutine before any network or assembly access.
-        var unavailable = SyntaxFactory.ParseStatement(
-            "{\n\t\t\tglobal::UnityEngine.Debug.LogError(\"Remote Facebook DLL loading is unavailable on Unity 6.\");" +
-            "\n\t\t\tyield break;\n\t\t}");
-        return (root.ReplaceNode(method.Body, unavailable.WithTriviaFrom(method.Body)), 1);
+    private static string MemberName(MemberDeclarationSyntax member) => member switch
+    {
+        FieldDeclarationSyntax f => f.Declaration.Variables.Single().Identifier.ValueText,
+        MethodDeclarationSyntax m => m.Identifier.ValueText,
+        _ => "",
+    };
+
+    private static (CompilationUnitSyntax, int) Remove(CompilationUnitSyntax root, params IEnumerable<SyntaxNode>[] groups)
+    {
+        var nodes = groups.SelectMany(group => group).ToArray();
+        return (root.RemoveNodes(nodes, SyntaxRemoveOptions.KeepNoTrivia)!, nodes.Length);
+    }
+
+    private static (CompilationUnitSyntax, int) RemoveMenuSharing(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        var members = cls.Members.Where(m => MemberName(m) is
+            "m_facebook" or "m_twitter" or "twitterclick" or "m_arrow" or "Facebook" or "Twitter" or "onLogCallBack");
+        var statements = cls.Members.OfType<MethodDeclarationSyntax>()
+            .Where(m => MemberName(m) is "Awake" or "OnDestroy" or "Start" or "Update" or "checkInternetConnection")
+            .SelectMany(m => m.Body!.DescendantNodes().OfType<StatementSyntax>()).ToArray();
+        // Preserve the Google callback and its disconnected-state indicator.
+        return Remove(root, members,
+            statements.OfType<ExpressionStatementSyntax>().Where(s => s.Expression switch
+            {
+                AssignmentExpressionSyntax assignment => assignment.Left.ToString() == "SocialManager.instance.OnLogCallBack",
+                InvocationExpressionSyntax call => call.Expression.ToString() is "newFacebook.I.Init" or "newTwitter.I.Init"
+                    || (call.Expression.ToString() is "m_facebook.checkbox.gameObject.SetActive" or "m_twitter.checkbox.gameObject.SetActive"
+                        && call.ArgumentList.Arguments.Single().Expression.IsKind(SyntaxKind.FalseLiteralExpression)),
+                _ => false,
+            }),
+            statements.OfType<IfStatementSyntax>().Where(s => s.Condition.ToString() is
+                "m_arrow.activeSelf" or "newTwitter.I.isAuthenticated" or "newFacebook.I.isAuthenticated"));
+    }
+
+    private static (CompilationUnitSyntax, int) RetainLocalNotification(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        // Always run the existing local notification path, including deferred display and point saves.
+        var branch = cls.DescendantNodes().OfType<IfStatementSyntax>().Single(s =>
+            s.Condition.ToString() is "!shareAutomatic" or "!AchievementsManager.GetInstance().shareAutomatic");
+        if (branch.Else?.Statement is not BlockSyntax post || post.Statements.Single() is not
+            ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call }
+            || call.Expression.ToString() != "SocialManager.instance.Share_new")
+            throw new InvalidDataException("Unexpected automatic sharing branch.");
+        var local = root.ReplaceNode(branch, branch.Statement.WithTriviaFrom(branch));
+        var (result, removed) = Remove(local,
+            local.DescendantNodes().OfType<FieldDeclarationSyntax>().Where(f =>
+                MemberName(f) is "m_achievementShareText" or "shareAutomatic"),
+            local.DescendantNodes().OfType<ExpressionStatementSyntax>().Where(s =>
+                s.Expression is AssignmentExpressionSyntax a && (a.Left.ToString() is "m_achievementShareText" or "shareAutomatic"
+                    || a.Left is ElementAccessExpressionSyntax array && array.Expression.ToString() == "m_achievementShareText")));
+        return (result, removed + 1);
+    }
+
+    private static (CompilationUnitSyntax, int) RemoveShareControls(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        var (panel, removed) = Remove(root, cls.Members.Where(m => MemberName(m) is
+            "icon_twitter" or "icon_facebook" or "m_PickButton" or "m_ShareButtonText" or "PickShow" or "ShareButtonPressed"
+            or "link" or "showUrl" or "current_achievement_int" or "finalPost"));
+        var assignments = panel.DescendantNodes().OfType<ExpressionStatementSyntax>().Where(s => s.Expression switch
+        {
+            AssignmentExpressionSyntax a => a.Left.ToString() is "link" or "current_achievement_int" or "finalPost",
+            InvocationExpressionSyntax call => call.Expression.ToString() is "icon_twitter.SetActive" or "icon_facebook.SetActive",
+            _ => false,
+        });
+        var (clean, count) = Remove(panel, assignments);
+        var branches = clean.DescendantNodes().OfType<IfStatementSyntax>().Where(s =>
+            s.Condition.ToString() == "!newTwitter.I.isAuthenticated && !newFacebook.I.isAuthenticated").ToArray();
+        // Keep the original localized dismiss button on both the score and achievement popups.
+        var local = clean.ReplaceNodes(branches, (branch, _) =>
+        {
+            var keep = ((BlockSyntax)branch.Statement).Statements.OfType<ExpressionStatementSyntax>()
+                .Where(s => s.Expression is AssignmentExpressionSyntax a && a.Left.ToString() == "m_NotNowButtonText.Text")
+                .ToArray();
+            if (keep.Length != 2)
+                throw new InvalidDataException("Unexpected achievement dismiss label.");
+            return ((BlockSyntax)branch.Statement).WithStatements(SyntaxFactory.List<StatementSyntax>(keep))
+                .WithTriviaFrom(branch);
+        });
+        var text = local.DescendantTokens().Where(t => t.IsKind(SyntaxKind.IdentifierToken) && t.ValueText == "shareText").ToArray();
+        return (local.ReplaceTokens(text, (token, _) => SyntaxFactory.Identifier("scoreText").WithTriviaFrom(token)),
+            removed + count + branches.Length + text.Length);
     }
 
     private static (CompilationUnitSyntax, int) MigrateSampleText(CompilationUnitSyntax root,

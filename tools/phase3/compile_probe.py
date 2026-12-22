@@ -15,9 +15,26 @@ ASSEMBLIES = {
     "Assembly-CSharp": Path("Assets/Scripts/Assembly-CSharp"),
 }
 FIRSTPASS = "Assembly-CSharp-firstpass"
-PLUGINS = ("GPGSUtils", "ICSharpCode.SharpZipLib", "IFacebook", "Ionic.Zlib", "P31RestKit", "UnishareSocketLib")
+PLUGINS = ("GPGSUtils", "ICSharpCode.SharpZipLib", "Ionic.Zlib", "P31RestKit")
 WINDOWS_BRIDGE = ASSEMBLIES[FIRSTPASS] / "UniShareWindowsWebview.cs"
 WINDOWS_PLUGIN = "UnishareSocketLib"
+# The original, unmigrated diagnostic build still needs the old API references.
+SOCIAL_PLUGIN = "IFacebook"
+SOCIAL_SOURCES = frozenset({
+    ASSEMBLIES[FIRSTPASS] / "Twitter.cs",
+    *(ASSEMBLIES["Assembly-CSharp"] / f"{name}.cs" for name in (
+        "ConsoleBase", "EditorFacebookAccessToken", "FB", "FBAppRequestsFilterGroup", "FBScreen",
+        "FBSettings", "GameGroupsConsole", "InteractiveConsole", "MiniJSON/Json",
+        "NativeDialogModes/eModes", "TwitterPin", "TwitterPopUp", "newFacebook", "newTwitter",
+        "Facebook/AndroidFacebook", "Facebook/AndroidFacebookLoader", "Facebook/CanvasFacebookLoader",
+        "Facebook/EditorFacebook", "Facebook/EditorFacebookLoader", "Facebook/IOSFacebook",
+        "Facebook/IOSFacebookLoader",
+    )),
+    *(ASSEMBLIES["Assembly-CSharp"] / folder / f"{name}.cs"
+      for folder in ("Twitter", "TwitterWindows")
+      for name in ("API", "AccessTokenCallback", "AccessTokenResponse", "PostTweetCallback",
+                   "RequestTokenCallback", "RequestTokenResponse")),
+})
 UNITY_GENERATED_ASSEMBLY_INFO = ASSEMBLIES["Assembly-UnityScript"] / "Properties/AssemblyInfo.cs"
 UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS = (
     b"using System.Diagnostics;\nusing System.Reflection;\nusing System.Runtime.CompilerServices;\n\n"
@@ -74,6 +91,15 @@ def exclude_windows_bridge(export, sources):
             if any(marker in contents for marker in markers):
                 raise ValueError(f"Windows bridge or plugin is referenced by {path.relative_to(export)}")
     return {name: [path for path in files if path != bridge] for name, files in sources.items()}
+
+
+def migration_sources(export, sources):
+    sources = exclude_windows_bridge(export, sources)
+    excluded = {export / relative for relative in SOCIAL_SOURCES}
+    missing = excluded.difference(*sources.values())
+    if missing:
+        raise ValueError(f"unexpected social SDK inventory, missing {min(missing).relative_to(export)}")
+    return {name: [path for path in files if path not in excluded] for name, files in sources.items()}
 
 
 def compile_sources(compiler, assembly, sources, references, out):
@@ -140,9 +166,15 @@ def probe(editor, project, export, managed, out, repair_syntax=False, without_wi
     rsp, = (project / "Library/Bee/artifacts").glob("*/Assembly-CSharp-Editor.rsp")
     framework = trusted_references(data, project, rsp)
     sources = source_inventory(export)
-    if without_windows_bridge:
+    plugin_names = list(PLUGINS)
+    if repair_syntax:
+        sources = migration_sources(export, sources)
+    elif without_windows_bridge:
         sources = exclude_windows_bridge(export, sources)
-    plugin_names = [name for name in PLUGINS if not without_windows_bridge or name != WINDOWS_PLUGIN]
+    if not repair_syntax:
+        plugin_names.append(SOCIAL_PLUGIN)
+        if not without_windows_bridge:
+            plugin_names.append(WINDOWS_PLUGIN)
     plugins = [managed / (name + ".dll") for name in plugin_names]
     if missing := [path for path in [*plugins, managed / (FIRSTPASS + ".dll")] if not path.is_file()]:
         raise ValueError(f"original managed compile reference is missing: {missing[0]}")
@@ -153,6 +185,8 @@ def probe(editor, project, export, managed, out, repair_syntax=False, without_wi
     main_repaired = False
     syntax_tool = build_syntax_tool(compiler, data, out) if repair_syntax else None
     if syntax_tool is not None:
+        inventory = sorted(path.relative_to(export).as_posix() for files in sources.values() for path in files)
+        (out / "syntax-tool/source-inventory.txt").write_text("\n".join(inventory) + "\n", encoding="utf-8")
         apply_legacy_syntax(syntax_tool, "dependencies", export, [*framework, *plugins], out)
     results = {}
     for assembly, files in sources.items():
@@ -172,7 +206,8 @@ def probe(editor, project, export, managed, out, repair_syntax=False, without_wi
             results[assembly]["firstpass_reference"] = "original diagnostic only" if use_original else "compiled"
     report = {"unity_version": VERSION, "framework_references": len(framework),
               "original_plugin_references": plugin_names, "syntax_overlay_applied": repair_syntax,
-              "excluded_windows_bridge": str(WINDOWS_BRIDGE) if without_windows_bridge else None,
+              "excluded_windows_bridge": str(WINDOWS_BRIDGE) if repair_syntax or without_windows_bridge else None,
+              "excluded_social_sources": sorted(map(str, SOCIAL_SOURCES)) if repair_syntax else [],
               "main_syntax_overlay_applied": main_repaired, "assemblies": results,
               "status": "PASS" if all(row["exit_code"] == 0 for row in results.values()) else "NOT_PASSED"}
     (out / "compile-probe.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -186,7 +221,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("editor", "project", "export", "managed", "out"):
         parser.add_argument("--" + arg, required=True, type=Path)
-    parser.add_argument("--repair-syntax", action="store_true", help="apply the verified legacy C# rules to a private overlay")
+    parser.add_argument("--repair-syntax", action="store_true",
+                        help="migrate to a private overlay without Facebook, Twitter or the Windows bridge")
     parser.add_argument("--without-windows-bridge", action="store_true",
                         help="omit the Windows-only WebView bridge and its 32-bit socket reference")
     args = parser.parse_args()

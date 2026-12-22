@@ -87,6 +87,7 @@ namespace Larry.Editor
         private sealed class SceneAuditResult
         {
             public string unityVersion = "";
+            public bool achievementDismissButtonReady;
             public int expectedScenes;
             public int enabledBuildScenes;
             public int missingScripts;
@@ -153,8 +154,15 @@ namespace Larry.Editor
             string planPath = Argument("-larryCodePlan");
             string report = Argument("-larryCodeImportReport");
             var plan = JsonUtility.FromJson<CodeImportPlan>(File.ReadAllText(planPath));
-            if (plan == null || plan.sourceFiles.Length != 537)
-                throw new InvalidDataException("Expected the audited 537-source, Windows-free compile plan.");
+            if (plan == null || plan.sourceFiles.Distinct(StringComparer.Ordinal).Count() != 504
+                || plan.sourceFiles.Length != 504 || !plan.sourceFiles.Contains("Assets/Scripts/BarNavigation.cs"))
+                throw new InvalidDataException("Expected 503 migrated sources and the bar navigation component.");
+            var plugins = Directory.EnumerateFiles(Application.dataPath, "*.dll", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(Application.dataPath, path).Replace('\\', '/'))
+                .ToHashSet(StringComparer.Ordinal);
+            if (!plugins.SetEquals(new[] { "Plugins/GPGSUtils.dll", "Plugins/ICSharpCode.SharpZipLib.dll",
+                                           "Plugins/Ionic.Zlib.dll", "Plugins/P31RestKit.dll" }))
+                throw new InvalidDataException("Unexpected plugin inventory for the migrated project.");
 
             var expected = new HashSet<string>(plan.sourceFiles, StringComparer.Ordinal);
             var projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -208,6 +216,31 @@ namespace Larry.Editor
             Debug.Log($"Larry code import probe: {result.actualSourceFiles}/{result.expectedSourceFiles} player "
                 + $"sources, {rows.Length} compiled assemblies, {loadedScenes.Length} game scenes loaded; report: {report}");
             EditorApplication.Exit(passed ? 0 : 1);
+        }
+
+        // The same editor probe is compiled in the data-only project, before the
+        // game classes exist. Inspect the retained callback via serialized fields.
+        private static bool CheckAchievementDismissButton()
+        {
+            var panel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameObject/AchievementPanel.prefab");
+            if (panel == null)
+                return false;
+            var nodes = panel.GetComponentsInChildren<Transform>(true);
+            if (nodes.Length != 8 || nodes.Any(node =>
+                    GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(node.gameObject) != 0))
+                return false;
+            var controls = panel.GetComponentsInChildren<MonoBehaviour>(true);
+            var controller = controls.SingleOrDefault(c => c.GetType().Name == "AchievementPanel");
+            if (controller == null || controller.GetType().GetMethod("NotNowButtonPressed", Type.EmptyTypes) == null)
+                return false;
+            foreach (var control in controls.Where(c => c.gameObject.name == "notNowbutton"))
+            {
+                using var button = new SerializedObject(control);
+                if (button.FindProperty("methodToInvoke")?.stringValue == "NotNowButtonPressed"
+                    && button.FindProperty("scriptWithMethodToInvoke")?.objectReferenceValue == controller)
+                    return true;
+            }
+            return false;
         }
 
         public static void RunSceneAudit()
@@ -271,6 +304,7 @@ namespace Larry.Editor
             var result = new SceneAuditResult
             {
                 unityVersion = Application.unityVersion,
+                achievementDismissButtonReady = CheckAchievementDismissButton(),
                 expectedScenes = expected.Length,
                 enabledBuildScenes = EditorBuildSettings.scenes.Count(scene => scene.enabled),
                 missingScripts = sceneRows.Sum(scene => scene.missingScripts),
@@ -285,7 +319,8 @@ namespace Larry.Editor
                 writer.WriteLine(JsonUtility.ToJson(result, true));
 
             bool passed = result.unityVersion == "6000.3.28f1" && result.expectedScenes == 51
-                && result.enabledBuildScenes == 51 && result.missingScripts == 0 && loaded.Length == 0
+                && result.achievementDismissButtonReady && result.enabledBuildScenes == 51
+                && result.missingScripts == 0 && loaded.Length == 0
                 && result.scenes.All(item => item.gameObjects >= item.rootObjects);
             Debug.Log($"Larry scene audit: {result.scenes.Length} ordered scenes, {result.missingScripts} missing scripts, "
                 + $"{loaded.Length} game scenes left loaded; report: {report}");

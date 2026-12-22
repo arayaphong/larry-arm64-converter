@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from compile_probe import (
-    ASSEMBLIES, FIRSTPASS, PLUGINS, VERSION, WINDOWS_BRIDGE, exclude_windows_bridge,
+    ASSEMBLIES, FIRSTPASS, PLUGINS, SOCIAL_SOURCES, VERSION, WINDOWS_BRIDGE, exclude_windows_bridge,
     probe, source_inventory, trusted_references,
 )
 
@@ -76,6 +76,9 @@ class CompileProbeTests(unittest.TestCase):
                     project / "Library/Bee/artifacts/test/Assembly-CSharp-Editor.rsp": "",
                     **{managed / f"{name}.dll": "" for name in (*PLUGINS, FIRSTPASS)},
                     **{export / folder / "Example.cs": "class Original {}" for folder in ASSEMBLIES.values()},
+                    **{export / path: "" for path in SOCIAL_SOURCES},
+                    export / WINDOWS_BRIDGE: "",
+                    export / WINDOWS_BRIDGE.with_suffix(".cs.meta"): "guid: 0123456789abcdef0123456789abcdef\n",
                 }
                 for path, content in fixtures.items():
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +88,13 @@ class CompileProbeTests(unittest.TestCase):
                 relative_main = ASSEMBLIES[main] / "Example.cs"
                 overlaid_main = out / "source-overlay" / relative_main
 
+                def build_tool(_compiler, _data, out):
+                    (out / "syntax-tool").mkdir()
+                    return ["test"]
+
                 def migrate(_tool, stage, _export, refs, _out):
+                    paths = (out / "syntax-tool/source-inventory.txt").read_text().splitlines()
+                    self.assertEqual(set(paths), {(folder / "Example.cs").as_posix() for folder in ASSEMBLIES.values()})
                     if stage == "main":
                         self.assertTrue(rebuilt.is_file())
                         self.assertIn(rebuilt, refs)
@@ -94,6 +103,8 @@ class CompileProbeTests(unittest.TestCase):
                         overlaid_main.write_text("class Migrated {}", encoding="utf-8")
 
                 def compile_assembly(_compiler, assembly, files, refs, _out):
+                    self.assertEqual(len(files), 1)
+                    self.assertTrue({"IFacebook.dll", "UnishareSocketLib.dll"}.isdisjoint(path.name for path in refs))
                     if assembly == FIRSTPASS and not firstpass_fails:
                         rebuilt.touch()
                     if assembly == main:
@@ -103,7 +114,7 @@ class CompileProbeTests(unittest.TestCase):
                             "exit_code": int(assembly == FIRSTPASS and firstpass_fails)}
 
                 with patch("compile_probe.trusted_references", return_value=[]), \
-                        patch("compile_probe.build_syntax_tool", return_value=["test"]), \
+                        patch("compile_probe.build_syntax_tool", side_effect=build_tool), \
                         patch("compile_probe.apply_legacy_syntax", side_effect=migrate) as migration, \
                         patch("compile_probe.compile_sources", side_effect=compile_assembly), \
                         patch("compile_probe.print", create=True):

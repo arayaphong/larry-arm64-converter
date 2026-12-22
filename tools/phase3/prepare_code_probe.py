@@ -8,10 +8,127 @@ import re
 import shutil
 
 from compile_probe import (
-    ASSEMBLIES, FIRSTPASS, PLUGINS, VERSION, WINDOWS_BRIDGE, WINDOWS_PLUGIN,
+    PLUGINS, VERSION, WINDOWS_BRIDGE, SOCIAL_PLUGIN, SOCIAL_SOURCES,
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
-    exclude_windows_bridge, source_inventory,
+    migration_sources, source_inventory,
 )
+from social_assets import clean_assets
+from social_scenes import clean_scenes
+from shader_repair import repair_shaders
+
+
+def restore_scene_tags(project, export):
+    """Restore tags needed by the menu, player, and exterior click handlers."""
+    relative = Path("ProjectSettings/TagManager.asset")
+    source = (export / relative).read_bytes()
+    settings = project / relative
+    data = settings.read_bytes()
+    tags = (b"MenuObject", b"UIManager", b"PlayerWalkArea", b"WalkTransition", b"Larry", b"Backdrop")
+    if any(b"  - " + tag not in source.splitlines() for tag in tags):
+        raise ValueError("missing original scene tags")
+    if data.splitlines().count(b"  tags: []") != 1:
+        raise ValueError("expected the template's empty tag list")
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    replacement = b"  tags:" + b"".join(newline + b"  - " + tag for tag in tags)
+    settings.write_bytes(data.replace(b"  tags: []", replacement, 1))
+
+
+def restore_scene_materials(assets):
+    """Restore the menu, age verification, credits, and bar materials in the staged project."""
+    # Local IDs from Resources/unity_builtin_extra in 6000.3.28f1. A name lookup
+    # can resolve to the exporter's opaque placeholder instead of the built-in.
+    builtin = "0000000000000000f000000000000000"
+    edits = {}
+    # Material, texture, exported shader, built-in shader, and source alpha.
+    # Keep changes local to these materials, never replace a shared placeholder globally.
+    pairs = [
+        ("MainMenuLogoMat", "larry-logo_Credits-3", None, None, True),
+        # The exported "Unlit/Texture" placeholder actually uses Lambert lighting.
+        ("AgeVerificationBGSmallMat", "form-desk-paper-small", "Unlit-Normal", 10752, False),
+        ("AgeVerificationBGLargeMat", "form-desk-paper-large", "Unlit-Normal", 10752, False),
+        ("FX_BlowingPaper", "FX_BlowingPaper", "Mobile-Particle-Alpha", 10721, True),
+    ]
+    for room in ("BarExterior", "BarInterior"):
+        for layer, shader, shader_id, alpha in (
+            ("Background", "Unlit-Normal", 10752, False),
+            ("Alpha", "Particle Alpha Blend", 203, True),
+            ("Additive", "Particle Add", 200, False),
+        ):
+            pairs.append((room + layer, room + layer, shader, shader_id, alpha))
+    for name in ("MainMenuBackground", "CreditsBackground"):
+        pairs.append((name + "_mat", name, "Unlit-Normal", 10752, False))
+    for name in ("MainMenuAlpha", "MainMenuAlpha2", "MainMenuAlpha3",
+                 "CreditsAlpha", "CreditsAlpha2", "CreditsWindowBlink"):
+        pairs.append((name + "_mat", name, "Particle Alpha Blend", 203, True))
+    for name in ("LarryIdleA1Mat", "LarryIdleB1Mat", "LarryIdleC1Mat", "LarryIdleD1Mat",
+                 "LarryWalkBack1Mat", "LarryWalkSideB1Mat", "LarryReactToPee1Mat", "LarrySitStool1Mat"):
+        pairs.append((name, name, "Alpha-Diffuse", 10750, True))
+
+    for mat, texture, shader, shader_id, alpha in pairs:
+        material = assets / "Material" / f"{mat}.mat"
+        texture_meta = assets / "Texture2D" / f"{texture}.png.meta"
+        meta = texture_meta.read_bytes()
+        texture_guid, = re.findall(rb"^guid: ([a-f0-9]{32})\r?$", meta, re.MULTILINE)
+        data = material.read_bytes()
+        if b"m_Texture: {fileID: 2800000, guid: " + texture_guid + b", type: 3}" not in data:
+            raise ValueError(f"unexpected texture in {material.name}")
+        if shader:
+            shader_meta = assets / "Shader" / f"{shader}.shader.meta"
+            shader_guid, = re.findall(rb"^guid: ([a-f0-9]{32})\r?$", shader_meta.read_bytes(), re.MULTILINE)
+            old = b"m_Shader: {fileID: 4800000, guid: " + shader_guid + b", type: 3}"
+            if data.count(old) != 1:
+                raise ValueError(f"unexpected shader in {material.name}")
+            new = f"m_Shader: {{fileID: {shader_id}, guid: {builtin}, type: 0}}".encode()
+            edits[material] = data.replace(old, new)
+        if alpha:
+            # Legacy ATC imports can discard the alpha channel even when the PNG has one.
+            fixed, count = re.subn(rb"^  alphaUsage: [01](?=\r?$)", b"  alphaUsage: 1", meta, flags=re.MULTILINE)
+            if count != 1:
+                raise ValueError(f"unexpected alpha setting in {texture_meta.name}")
+            if meta != fixed:
+                edits[texture_meta] = fixed
+    for path, data in edits.items():
+        path.write_bytes(data)
+
+
+def removed_script_guids(export):
+    # Only scripts with serialized identities have metadata in the verified export.
+    guids = set()
+    plugin = Path("Assets/Plugins") / f"{SOCIAL_PLUGIN}.dll"
+    for source in (*SOCIAL_SOURCES, plugin):
+        meta = (export / source).with_suffix(source.suffix + ".meta")
+        if source.parent.name in {"Twitter", "TwitterWindows", "MiniJSON", "NativeDialogModes"} and not meta.exists():
+            continue
+        if not meta.is_file():
+            raise ValueError(f"missing metadata for removed script or plugin: {source}")
+        matches = re.findall(r"^guid: ([a-f0-9]{32})$", meta.read_text(encoding="utf-8"), re.MULTILINE)
+        if len(matches) != 1 or matches[0] in guids:
+            raise ValueError(f"invalid or duplicate removed GUID in {meta}")
+        guids.add(matches[0])
+    return guids
+
+
+def check_removed_services(assets, removed):
+    """Reject stale source overlays, serialized references and leftover SDK files."""
+    markers = (b"facebook", b"twitter", b"tweet", b"fbcdn", b"twimg", b"fbconnected",
+               b"fbsettings", b"shareautomatic", b"share_new", b"sharebuttonpressed")
+    excluded = {guid.encode("ascii") for guid in removed}
+    for path in assets.rglob("*"):
+        relative = path.relative_to(assets)
+        name = relative.as_posix().lower().encode()
+        if any(marker in name for marker in markers):
+            raise ValueError(f"unexpected social asset: {relative}")
+        if not path.is_file() or path.suffix in {".mp3", ".wav", ".png"}:
+            continue
+        data = path.read_bytes().lower()
+        if any(marker in data for marker in markers) or (
+            path.suffix == ".cs" and re.search(rb"\bfb\b", data)
+        ) or (
+            path.suffix == ".dll" and any(marker.decode().encode("utf-16le") in data for marker in markers)
+        ):
+            raise ValueError(f"remaining social integration in {relative}")
+        if excluded.intersection(re.findall(rb"guid:\s*([a-f0-9]{32})", data)):
+            raise ValueError(f"removed GUID referenced by {relative}")
 
 
 def prepare(source_project, export, syntax_overlay, out):
@@ -56,7 +173,7 @@ def prepare(source_project, export, syntax_overlay, out):
     if any(path.is_symlink() for path in source_project.rglob("*")):
         raise ValueError("the starting project contains symlinks")
 
-    sources = exclude_windows_bridge(export, source_inventory(export))
+    sources = migration_sources(export, source_inventory(export))
     assembly_info = export / UNITY_GENERATED_ASSEMBLY_INFO
     if assembly_info not in sources["Assembly-UnityScript"]:
         raise ValueError(f"expected Unity-generated assembly version source: {assembly_info}")
@@ -90,9 +207,8 @@ def prepare(source_project, export, syntax_overlay, out):
                 raise ValueError(f"symlinked or invalid recovered source/meta: {relative}")
             source_plan.append((relative, chosen, meta if meta.is_file() else None))
 
-    plugins = [name for name in PLUGINS if name != WINDOWS_PLUGIN]
     plugin_files = []
-    for name in plugins:
+    for name in PLUGINS:
         source = export / "Assets/Plugins" / (name + ".dll")
         meta = source.with_name(source.name + ".meta")
         if (not source.is_file() or source.is_symlink() or
@@ -104,13 +220,16 @@ def prepare(source_project, export, syntax_overlay, out):
             raise ValueError(f"plugin path already exists in the starting project: {relative}")
         plugin_files.append((source, meta))
 
-    player_sources = sorted(path.relative_to(export).as_posix() for group in sources.values() for path in group)
+    navigation = Path("Assets/Scripts/BarNavigation.cs")
+    player_sources = sorted([path.relative_to(export).as_posix() for group in sources.values() for path in group]
+                            + [navigation.as_posix()])
     plan = {
         "unityVersion": VERSION,
         "buildSceneCount": 0,
         "sourceFiles": player_sources,
         "sourceFileCount": len(player_sources),
-        "excludedSources": [WINDOWS_BRIDGE.as_posix(), UNITY_GENERATED_ASSEMBLY_INFO.as_posix()],
+        "excludedSources": sorted(path.as_posix() for path in
+                                  (WINDOWS_BRIDGE, UNITY_GENERATED_ASSEMBLY_INFO, *SOCIAL_SOURCES)),
         "plugins": [
             {"path": source.relative_to(export).as_posix(),
              "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
@@ -121,7 +240,15 @@ def prepare(source_project, export, syntax_overlay, out):
     try:
         for folder in ("ProjectSettings", "Packages", "Assets"):
             shutil.copytree(source_project / folder, staging / folder)
+        assets = staging / "Assets"
+        restore_scene_tags(staging, export)
+        restore_scene_materials(assets)
+        removed = removed_script_guids(export) | clean_assets(assets)
+        changed = clean_scenes(assets, removed)
+        plan["cleanedScenesAndPrefabs"] = sorted(map(str, changed))
         shutil.copy2(editor_probe, staging / "Assets/Editor/AssetProbe.cs")
+        (staging / navigation).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(__file__).with_name(navigation.name), staging / navigation)
         for relative, chosen, meta in source_plan:
             target = staging / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -136,6 +263,8 @@ def prepare(source_project, export, syntax_overlay, out):
             shutil.copy2(source, target)
             shutil.copy2(meta, target.with_name(target.name + ".meta"))
 
+        check_removed_services(assets, removed)
+        plan["shaderRepair"] = repair_shaders(assets)
         with (staging / "code-import-plan.json").open("x", encoding="utf-8") as file:
             json.dump(plan, file, indent=2)
             file.write("\n")
