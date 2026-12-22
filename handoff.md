@@ -380,3 +380,9 @@
 - ล้างแคช Unity และ uv ไฟล์บิลด์ Linux ที่แตกไว้ทดสอบ 22 ชุด สำเนาโปรเจกต์ทดลอง 17 ชุด ไฟล์บีบอัดชั่วคราวและเสียงดิบจากการทดสอบ พื้นที่ว่างเพิ่มจาก 1.68 เป็น 37.66 GiB ได้คืน 35.98 GiB
 - เก็บชุดอ้างอิง G2b เก่า a/raw, b/raw และ b-repaired/raw ใน `.work/play.WFvd6e/old-g2b-exports.tar.zst` เทียบรายการและเนื้อหากับต้นทางก่อนลบสำเนาที่แตกไว้ เก็บ a-repaired และชุดเฟส 2 ล่าสุดไว้ที่เดิม เมื่อเปิดโปรเจกต์ครั้งหน้า Unity จะสร้างแคชใหม่
 - ตรวจ SHA-256 ของไฟล์ที่เก็บไว้ 68,501 ไฟล์ รวม XAPK โปรเจกต์ล่าสุด ข้อมูลเซฟและไฟล์ดาวน์โหลด ตรงกับก่อนล้างทั้งหมด ตรวจ baseline 370 รายการและทดสอบเฟส 3 ผ่าน 33/33 ยังไม่ได้ติดตั้ง Android Build Support หรือบิลด์ ARM64
+
+## 2026-12-22 21:33 | Codex (GPT-6)
+
+- Unity CLI ยังรายงาน Missing module "android" ใน dry-run จึงใช้แพ็กเกจ Android Build Support และ OpenJDK จากรายการดาวน์โหลด Linux x86_64 ทางการของ Unity 6000.3.28f1 ตรวจขนาดและค่าแฮชก่อนติดตั้งใน Editor/Data/PlaybackEngines/AndroidPlayer แล้วลบตัวติดตั้งชั่วคราว พื้นที่ว่างประมาณ 31 GiB
+- เปิดโปรเจกต์เปล่าแบบ batch ผ่าน Editor ได้ exit 0 ตรวจ BuildTarget Android รองรับและเปิดใช้งาน อ่านค่า IL2CPP และ ARM64 กลับได้ ตรวจ libmain.so และ libunity.so เป็น ELF64 AArch64 ทดสอบ OpenJDK 17.0.18 และ Gradle 9.3.1 ผ่าน แม้ CLI ยังไม่แสดงชื่อแพลตฟอร์ม หลักฐานอยู่ใน /workspace/.mobile-setup/android-install/check.log
+- Unity แจ้ง path ของ SDK และ NDK แต่ยังไม่มีสองโฟลเดอร์นี้ รอยืนยันข้อตกลง Android SDK จาก Google ก่อนติดตั้ง SDK 36 และ NDK r27c แล้วตรวจจาก Editor อีกครั้ง ยังไม่ได้สร้าง APK หรือเปลี่ยนสถานะ G3/G4
