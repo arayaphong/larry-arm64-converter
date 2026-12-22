@@ -272,7 +272,7 @@ curl --fail --max-time 3600 -i --data-urlencode "Path=$EXPORT" --data-urlencode 
 
 ### G2c — patch GameManager ตามคำขอ
 
-หลัง G2b ใช้ `tools/phase2/patch_game_manager.py` ตรวจบรรทัด 230 และแทน `b` ด้วย `true` ในไฟล์ที่ระบุโดยตรง ดูคำสั่งใน [README](README.md#g2c-patch-gamemanager-ตามคำขอ) ขั้นนี้เป็นข้อยกเว้นเฉพาะตามคำขอ ไม่ใช่การยืนยันสิทธิ์: สถานะซื้อใน GameManager จะเป็นจริงเสมอเมื่อเรียกเมธอดนี้ ขณะที่ GameVariables ยังรับ `b` เดิม การ patch สำเร็จไม่ยืนยันผล runtime หรือเปลี่ยนผล G2b
+หลัง G2b ใช้ `tools/phase2/patch_game_manager.py` ตรวจบรรทัด 86 และ 230 แล้วกำหนดค่าเริ่มต้นของ `m_GamePurchased` และค่าที่เมธอดกำหนดเป็น `true` ในไฟล์ที่ระบุโดยตรง ดูคำสั่งใน [README](README.md#g2c-patch-gamemanager-ตามคำขอ) ขั้นนี้เป็นข้อยกเว้นเฉพาะตามคำขอ ไม่ใช่การยืนยันสิทธิ์: สถานะซื้อใน GameManager จะเริ่มเป็นจริงและเป็นจริงเมื่อเรียกเมธอดนี้ ขณะที่ GameVariables ยังรับ `b` เดิม การ patch สำเร็จไม่ยืนยันผล runtime หรือเปลี่ยนผล G2b
 
 ## เฟส 3 — ย้ายเข้า Unity 6 และพิสูจน์การเล่นใน Editor
 
