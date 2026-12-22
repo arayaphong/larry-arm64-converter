@@ -392,3 +392,8 @@
 - ผู้ใช้ยอมรับข้อตกลง Google แล้ว ยืนยัน android-sdk-license ผ่าน sdkmanager ติดตั้ง SDK 36, Build Tools 36.0.0, Platform Tools 37.0.1, Command-line Tools 21.0, NDK r27c (27.2.12479018) และ CMake 3.22.1 ใน AndroidPlayer ของ Unity 6000.3.28f1 เชื่อม ~/Android/Sdk ไปยัง SDK ชุดเดียวกัน ตรวจ path จาก Unity build log แล้ว
 - ทดสอบเฉพาะโปรเจกต์เปล่า local.larry.arm64.toolcheck ใช้กุญแจ debug บิลด์ IL2CPP ARM64 สองรอบผ่าน ตรวจ manifest ขั้นต่ำ API 31 เป้าหมาย 36, GLES3, ลายเซ็น v2, ZIP และ zipalign 16 KB ผ่านทั้งสองรอบ ไลบรารีทั้ง 6 เป็น ELF64 AArch64 และ PT_LOAD ผ่าน 16 KB เปรียบเทียบเนื้อหา 401 รายการต่างเฉพาะ build-guid ใน boot.config และ unity_app_guid เก็บ APK ล่าสุดและผลตรวจใน /workspace/.mobile-setup/android-install นอก Git
 - ใช้ GRADLE_USER_HOME ในโฟลเดอร์ทดสอบพร้อม proxy และ CA ของเครื่อง Gradle เตือนเรื่อง SDK XML และตัวเลือกที่เลิกใช้ มีข้อผิดพลาดตอนปิด daemon หลังบิลด์แรก แต่สร้างซ้ำได้สำเร็จ ยังไม่มีอุปกรณ์ใน adb จึงไม่ได้ทดสอบเปิดบนเครื่องจริง ยังไม่ได้สร้าง APK เกมหรือผ่าน G4
+
+## 2026-12-22 21:43 | Codex (GPT-6)
+
+- ตรวจคำเตือนบิลด์ Linux m4jRqt เทียบ release.log, prefab, resource-keys และดัชนี G2a พบ 311 จุดบน 194 GameObject ที่อ้างสคริปต์ว่างตั้งแต่ข้อมูลต้นทาง (m_Script เป็น 0,0) จำนวนตรงกันทุกไฟล์ใน storefrontprefabs ได้แก่ storefrontui 256, cart_item 19, product สามแบบแบบละ 10 และ summary_item 6
+- ผลตรวจ 51 ฉากมี missingScripts 0 ไม่พบ GUID ของทั้งหกในฉากหรือ prefab อื่นนอกโฟลเดอร์ และไม่พบชื่อโฟลเดอร์ในโค้ดเกม ยังไม่ตัดความเป็นไปได้ที่โหลดด้วยชื่อที่สร้างขณะรัน ไม่ได้ทดสอบหน้าร้านหรือเปลี่ยนโค้ดและข้อมูลเกม
