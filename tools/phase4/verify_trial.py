@@ -1,4 +1,4 @@
-"""Read-only checks of a signed, single-file G4a or bar trial APK. Requires UnityPy and Unity AndroidPlayer."""
+"""Read-only checks of a signed, single-file G4a, bar or full APK. Requires UnityPy and Unity AndroidPlayer."""
 import argparse
 import collections
 import hashlib
@@ -30,8 +30,8 @@ def run(*command):
     return subprocess.check_output(command, text=True)
 
 
-def manifest(xml, *, bar=False):
-    package = PACKAGE + ".bar" if bar else PACKAGE
+def manifest(xml, *, bar=False, full=False):
+    package = PACKAGE + (".full" if full else ".bar" if bar else "")
     root = ET.fromstring(xml)
     sdk = root.find("uses-sdk")
     require(root.get("package") == package and root.get(NS + "versionName") == "1.50"
@@ -116,7 +116,7 @@ def check_objects(z, manager):
     print(len(required), "resource files resolved,", clips, "audio clips")
 
 
-def check_bar(z):
+def check_levels(z, *, full=False):
     """Follow Unity 6 scene references in the actual APK, independent of the editor inventory."""
     tables = {}
 
@@ -135,14 +135,18 @@ def check_bar(z):
         require(target and target.type.name == kind, f"missing {kind} in {name}")
         return target
 
-    for index, door, destination, required in [
-        (7, "Door", b"Room110BarInterior", {"FromBarInterior", "BarExteriorBG", "Au_100_BarExterior"}),
-        (8, "BarExterior", b"Room100BarExterior", {"LeftyScript", "BarStools", "BarInteriorBG", "Au_110_BarInt"}),
-    ]:
+    doors = {
+        7: ("Door", b"Room110BarInterior", {"FromBarInterior", "BarExteriorBG", "Au_100_BarExterior"}),
+        8: ("BarExterior", b"Room100BarExterior", {"LeftyScript", "BarStools", "BarInteriorBG", "Au_110_BarInt"}),
+    }
+    for index in range(51) if full else doors:
         data = read_data(z, f"level{index}")
         objects = UnityPy.load(data).objects
         names = {o.read().m_Name for o in objects if o.type.name == "GameObject"}
-        require((required | {"WalkArea"}) <= names, f"missing bar objects in level{index}")
+        require(names, f"no game objects in level{index}")
+        if index in doors:
+            door, destination, required = doors[index]
+            require((required | {"WalkArea"}) <= names, f"missing bar objects in level{index}")
         counts = collections.Counter()
         destinations = 0
         for obj in objects:
@@ -150,7 +154,7 @@ def check_bar(z):
                 # Only decode the common header. Player scripts append custom serialized fields.
                 component = obj.read(check_read=False)
                 resolve(obj, component.m_Script, "MonoScript")
-                if component.m_Enabled and destination in obj.get_raw_data():
+                if index in doors and component.m_Enabled and destination in obj.get_raw_data():
                     if component.m_GameObject.deref().read().m_Name == door:
                         destinations += 1
                 counts["scripts"] += 1
@@ -162,24 +166,31 @@ def check_bar(z):
                     material = resolve(obj, ref, "Material")
                     resolve(material, material.read().m_Shader, "Shader")
                     counts["materials"] += 1
-        require(destinations and counts["clips"] and counts["materials"], f"incomplete level{index}")
-        print(f"level{index}", len(names), "object names", dict(counts), destinations, "enabled door scripts naming the destination")
+        if index in doors:
+            require(destinations and counts["clips"] and counts["materials"], f"incomplete level{index}")
+            counts["door scripts naming destination"] = destinations
+        print(f"level{index}", len(names), "object names", len(data), "bytes", dict(counts))
 
 
-def content(z, scenes, catalog, plan, *, bar=False):
+def check_order(actual, expected, *, bar=False, full=False):
+    require(len(expected) == 51 and [s["buildIndex"] for s in expected] == list(range(51)), "bad mapping")
+    count = 51 if full else 9 if bar else 8
+    require(actual == [s["originalPath"] for s in expected[:count]], "unexpected player scene list")
+
+
+def content(z, scenes, catalog, plan, *, bar=False, full=False):
     env = UnityPy.load(read_data(z, "globalgamemanagers"))
     settings, = [o.read() for o in env.objects if o.type.name == "BuildSettings"]
     manager, = [o for o in env.objects if o.type.name == "ResourceManager"]
     resources = manager.read()
     expected = json.loads(scenes.read_text())
-    require(len(expected) == 51 and [s["buildIndex"] for s in expected] == list(range(51)), "bad mapping")
-    count = 9 if bar else 8
-    require(settings.scenes == [s["originalPath"] for s in expected[:count]], "unexpected player scene list")
+    check_order(settings.scenes, expected, bar=bar, full=full)
     require(settings.m_GraphicsAPIs == [11] and settings.m_Version == "6000.3.28f1", "wrong renderer or Unity")
-    if bar:
-        check_bar(z)
-    for i in range(7 if bar else count):
-        require(read_data(z, f"level{i}"), "empty scene")
+    if bar or full:
+        check_levels(z, full=full)
+    if not full:
+        for i in range(7 if bar else 8):
+            require(read_data(z, f"level{i}"), "empty scene")
     keys = {json.loads(row)["key"] for row in catalog.read_text().splitlines()}
     storefront = set(json.loads(plan.read_text())["excludedResources"])
     require(len(keys) == 7022 and len(storefront) == 6 and all(k.startswith("storefrontprefabs/") for k in storefront),
@@ -198,7 +209,9 @@ def main():
     for key in ("apk", "android_player", "scenes", "catalog", "plan"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--cert-sha256", required=True)
-    parser.add_argument("--bar", action="store_true", help="require the separate nine-scene bar trial")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--full", action="store_true", help="require the full 51-scene Android package")
+    profile.add_argument("--bar", action="store_true", help="require the separate nine-scene bar trial")
     args = parser.parse_args()
     apk = args.apk.resolve()
     sdk = args.android_player / "SDK"
@@ -210,13 +223,13 @@ def main():
             and re.findall(r"Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})", verified)
             == [args.cert_sha256.lower()], "signature or certificate mismatch")
     run(bt / "zipalign", "-c", "-P", "16", "4", apk)
-    manifest(run(sdk / "cmdline-tools/latest/bin/apkanalyzer", "manifest", "print", apk), bar=args.bar)
+    manifest(run(sdk / "cmdline-tools/latest/bin/apkanalyzer", "manifest", "print", apk), bar=args.bar, full=args.full)
     with zipfile.ZipFile(apk) as z:
         require(len(set(z.namelist())) == len(z.namelist()) and z.testzip() is None, "bad ZIP")
         require(not any(n.lower().endswith((".obb", ".aab", ".apk", ".apks")) for n in z.namelist()),
                 "nested payload")
         native(z, args.android_player / "NDK")
-        content(z, args.scenes, args.catalog, args.plan, bar=args.bar)
+        content(z, args.scenes, args.catalog, args.plan, bar=args.bar, full=args.full)
     with apk.open("rb") as stream:
         print(hashlib.file_digest(stream, "sha256").hexdigest(), apk.name)
 

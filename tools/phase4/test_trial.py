@@ -85,6 +85,20 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_trial.manifest(conflicting, bar=True)
 
+    def test_full_install_is_separate_and_needs_all_scenes_in_order(self):
+        xml = self.XML.replace(verify_trial.PACKAGE, verify_trial.PACKAGE + ".full")
+        verify_trial.manifest(xml, full=True)
+        with self.assertRaises(ValueError):
+            verify_trial.manifest(xml, bar=True)
+        with self.assertRaises(ValueError):
+            verify_trial.manifest(self.XML, full=True)
+        paths = [f"scene{i}" for i in range(51)]
+        expected = [{"buildIndex": i, "originalPath": path} for i, path in enumerate(paths)]
+        verify_trial.check_order(paths, expected, full=True)
+        for invalid in (paths[:9], paths[:-1], paths[:49] + paths[49:][::-1]):
+            with self.assertRaises(ValueError):
+                verify_trial.check_order(invalid, expected, full=True)
+
     def test_unity_data_chunks_are_read_in_numeric_order(self):
         with zipfile.ZipFile(io.BytesIO(), "w") as archive:
             for i in reversed(range(12)):

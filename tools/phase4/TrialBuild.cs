@@ -20,7 +20,7 @@ namespace Larry.Editor
         public void OnPostGenerateGradleAndroidProject(string path)
         {
             string app = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
-            if (app != TrialBuild.Package && app != TrialBuild.BarPackage)
+            if (app != TrialBuild.Package && app != TrialBuild.BarPackage && app != TrialBuild.FullPackage)
                 return;
             string file = Path.Combine(path, "src/main/AndroidManifest.xml");
             var manifest = XDocument.Load(file);
@@ -45,6 +45,7 @@ namespace Larry.Editor
 
         // A separate sandbox lets testers keep G4a saves when the disposable signer changes.
         internal const string BarPackage = Package + ".bar";
+        internal const string FullPackage = Package + ".full";
 
         // Preserve the indices used by the loader and the two other menu actions.
         static readonly string[] Scenes = {
@@ -58,17 +59,12 @@ namespace Larry.Editor
             "Assets/Scenes/Room100BarExterior.unity"
         };
 
-        public static void Android() => Build(false);
-        public static void Bar() => Build(true);
+        public static void Android() => Build(Package, "G4a", "trial-unsigned.apk", 8);
+        public static void Bar() => Build(BarPackage, "Bar", "bar-unsigned.apk", 9);
+        public static void Full() => Build(FullPackage, "Full", "full-unsigned.apk", 51);
 
-        static void Build(bool includeBar)
+        static void Build(string package, string profile, string output, int sceneCount)
         {
-            var scenes = includeBar
-                ? Scenes.Concat(new[] { "Assets/Scenes/Room110BarInterior.unity" }).ToArray()
-                : Scenes;
-            string package = includeBar ? BarPackage : Package;
-            string profile = includeBar ? "Bar" : "G4a";
-            string output = includeBar ? "bar-unsigned.apk" : "trial-unsigned.apk";
             var target = NamedBuildTarget.Android;
             const BuildTarget platform = BuildTarget.Android;
             string apk = Path.GetFullPath(Path.Combine(Application.dataPath, "../../" + output));
@@ -77,11 +73,14 @@ namespace Larry.Editor
                 || !BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, platform))
                 throw new InvalidOperationException("Expected a fresh output and Unity 6000.3.28f1 Android.");
             var enabled = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-            if (enabled.Length != 51 || !enabled.Take(scenes.Length).SequenceEqual(scenes)
+            var scenes = enabled.Take(sceneCount).ToArray();
+            if (enabled.Length != 51 || !enabled.Take(Scenes.Length).SequenceEqual(Scenes)
+                || enabled[8] != "Assets/Scenes/Room110BarInterior.unity"
+                || scenes.Distinct().Count() != sceneCount
                 || scenes.Any(s => AssetDatabase.LoadAssetAtPath<SceneAsset>(s) == null))
-                throw new InvalidDataException("Unexpected G3 scene order or missing trial scene.");
+                throw new InvalidDataException("Unexpected G3 scene order or missing scene.");
 
-            PlayerSettings.productName = includeBar ? "Larry ARM64 Bar" : "Larry ARM64 Trial";
+            PlayerSettings.productName = "Larry ARM64 " + (package == Package ? "Trial" : profile);
             PlayerSettings.companyName = "Local";
             PlayerSettings.SetApplicationIdentifier(target, package);
             PlayerSettings.bundleVersion = "1.50";

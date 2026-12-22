@@ -396,3 +396,24 @@ bash tools/phase4/sign_once.sh "$A" "$D/bar-unsigned.apk" "$APK"
 ตัวเลือก `--bar` ตรวจ ID และลำดับ 9 ฉาก อ่านการอ้างอิงสคริปต์ เสียง วัสดุ และ shader จากฉากหน้าผับและในผับ ตรวจชื่อปลายทางในข้อมูลสคริปต์ประตูที่เปิดใช้งานทั้งสองทิศทาง ผลนี้ยังยืนยันการเดินจริงไม่ได้
 
 บนมือถือให้ติดตั้งแยก เปิดโหมดเครื่องบินก่อนเปิดแอปครั้งแรก ทดสอบเลื่อนหน้า Tutorial และกลับเมนู แล้วเล่น New Game จนถึงหน้าผับ ใช้รูปขาแตะประตู เมื่อเข้าผับให้ลองใช้รูปมือแตะเก้าอี้เพื่อคุยกับ Lefty ตรวจเสียง ลองสลับแอปแล้วกลับมา และเดินออกทางด้านล่างกลับหน้าผับ ฉากถัดไป เช่น โถงทางเดินและเครื่องสล็อต ยังอยู่นอกชุดนี้
+
+### Android ARM64 Full สำหรับทดสอบทั้ง 51 ฉาก
+
+รุ่นนี้ใช้รหัสแอป `local.larry.reloaded.arm64.full` จึงติดตั้งคู่กับ Trial และ Bar ได้ เซฟของทั้งสามแอปแยกกัน เก็บแอปเดิมไว้หากยังต้องใช้เซฟเดิม การบิลด์ครบทุกฉากยังต้องตรวจการเล่นจริงตาม G4b และ G5
+
+ใช้ตัวแปร ฟังก์ชัน `run_trial_editor` และ Gradle แบบออฟไลน์ตามขั้นตอนข้างบน เริ่มในโฟลเดอร์งานใหม่ที่ไม่มี `project` และเตรียมจาก G3 โดยละ `--trial` เพื่อใช้การเปลี่ยนฉากแบบปกติ ตัวอย่างนี้ใช้ลายเซ็นครั้งเดียวสำหรับทดสอบ เมื่อต้องการอัปเดตทับในอนาคตให้ใช้กุญแจถาวรตามข้อ 4.1 ตั้งแต่การติดตั้งครั้งแรก
+
+```bash
+python3 tools/phase4/prepare_player.py "$G3" "$D/project"
+cp tools/phase4/TrialBuild.cs "$D/project/Assets/Editor/"
+run_trial_editor -executeMethod Larry.Editor.AssetProbe.RunSceneAudit \
+  -larryScenes "$SCENES" -larrySceneAuditReport "$D/scenes.json" -logFile "$D/audit.log"
+run_trial_editor -executeMethod Larry.Editor.TrialBuild.Full -logFile "$D/full.log"
+grep -q '^Full Succeeded errors=0 ' "$D/full.log" || exit 1
+APK="$D/Larry-ARM64-Full-1.50-449.apk"
+bash tools/phase4/sign_once.sh "$A" "$D/full-unsigned.apk" "$APK"
+.venv/bin/python tools/phase4/verify_trial.py "$APK" "$A" "$SCENES" "$CATALOG" \
+  "$D/project/code-import-plan.json" --full --cert-sha256 "$(cat "$APK.cert-sha256")"
+```
+
+ตัวตรวจอ่านลำดับฉากจาก APK เทียบกับต้นทาง ตรวจสคริปต์ วัสดุและ shader ของ MeshRenderer และคลิปที่ผูกกับ AudioSource ในแต่ละฉาก รวมถึงทรัพยากรที่โหลดตามชื่อ การตรวจนี้ยังยืนยันผลการเล่น เสียงที่ได้ยิน และการเปลี่ยนฉากตามเหตุการณ์บนมือถือไม่ได้
