@@ -19,7 +19,8 @@ namespace Larry.Editor
 
         public void OnPostGenerateGradleAndroidProject(string path)
         {
-            if (PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android) != TrialBuild.Package)
+            string app = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
+            if (app != TrialBuild.Package && app != TrialBuild.BarPackage)
                 return;
             string file = Path.Combine(path, "src/main/AndroidManifest.xml");
             var manifest = XDocument.Load(file);
@@ -42,6 +43,9 @@ namespace Larry.Editor
     {
         internal const string Package = "local.larry.reloaded.arm64";
 
+        // A separate sandbox lets testers keep G4a saves when the disposable signer changes.
+        internal const string BarPackage = Package + ".bar";
+
         // Preserve the indices used by the loader and the two other menu actions.
         static readonly string[] Scenes = {
             "Assets/ScenesGUI/sceneLoader.unity",
@@ -54,23 +58,32 @@ namespace Larry.Editor
             "Assets/Scenes/Room100BarExterior.unity"
         };
 
-        public static void Android()
+        public static void Android() => Build(false);
+        public static void Bar() => Build(true);
+
+        static void Build(bool includeBar)
         {
+            var scenes = includeBar
+                ? Scenes.Concat(new[] { "Assets/Scenes/Room110BarInterior.unity" }).ToArray()
+                : Scenes;
+            string package = includeBar ? BarPackage : Package;
+            string profile = includeBar ? "Bar" : "G4a";
+            string output = includeBar ? "bar-unsigned.apk" : "trial-unsigned.apk";
             var target = NamedBuildTarget.Android;
             const BuildTarget platform = BuildTarget.Android;
-            string apk = Path.GetFullPath(Path.Combine(Application.dataPath, "../../trial-unsigned.apk"));
+            string apk = Path.GetFullPath(Path.Combine(Application.dataPath, "../../" + output));
             if (File.Exists(apk) || Application.unityVersion != "6000.3.28f1"
                 || EditorUserBuildSettings.activeBuildTarget != platform
                 || !BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, platform))
                 throw new InvalidOperationException("Expected a fresh output and Unity 6000.3.28f1 Android.");
             var enabled = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-            if (enabled.Length != 51 || !enabled.Take(Scenes.Length).SequenceEqual(Scenes)
-                || Scenes.Any(s => AssetDatabase.LoadAssetAtPath<SceneAsset>(s) == null))
+            if (enabled.Length != 51 || !enabled.Take(scenes.Length).SequenceEqual(scenes)
+                || scenes.Any(s => AssetDatabase.LoadAssetAtPath<SceneAsset>(s) == null))
                 throw new InvalidDataException("Unexpected G3 scene order or missing trial scene.");
 
-            PlayerSettings.productName = "Larry ARM64 Trial";
+            PlayerSettings.productName = includeBar ? "Larry ARM64 Bar" : "Larry ARM64 Trial";
             PlayerSettings.companyName = "Local";
-            PlayerSettings.SetApplicationIdentifier(target, Package);
+            PlayerSettings.SetApplicationIdentifier(target, package);
             PlayerSettings.bundleVersion = "1.50";
             PlayerSettings.Android.bundleVersionCode = 449;
             PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)31;
@@ -95,7 +108,7 @@ namespace Larry.Editor
             EditorUserBuildSettings.allowDebugging = false;
             EditorUserBuildSettings.connectProfiler = false;
 
-            if (PlayerSettings.GetApplicationIdentifier(target) != Package
+            if (PlayerSettings.GetApplicationIdentifier(target) != package
                 || PlayerSettings.bundleVersion != "1.50" || PlayerSettings.Android.bundleVersionCode != 449
                 || (int)PlayerSettings.Android.minSdkVersion != 31 || (int)PlayerSettings.Android.targetSdkVersion != 36
                 || PlayerSettings.GetScriptingBackend(target) != ScriptingImplementation.IL2CPP
@@ -110,16 +123,16 @@ namespace Larry.Editor
                 || EditorUserBuildSettings.allowDebugging || EditorUserBuildSettings.connectProfiler)
                 throw new InvalidOperationException("Android trial settings failed readback.");
 
-            Debug.Log($"G4a SDK={AndroidExternalToolsSettings.sdkRootPath} NDK={AndroidExternalToolsSettings.ndkRootPath}"
+            Debug.Log($"{profile} SDK={AndroidExternalToolsSettings.sdkRootPath} NDK={AndroidExternalToolsSettings.ndkRootPath}"
                 + $" JDK={AndroidExternalToolsSettings.jdkRootPath} Gradle={AndroidExternalToolsSettings.Gradle.path}");
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-                scenes = Scenes, target = platform, locationPathName = apk, options = BuildOptions.None
+                scenes = scenes, target = platform, locationPathName = apk, options = BuildOptions.None
             });
             var result = report.summary;
-            Debug.Log($"G4a {result.result} errors={result.totalErrors} warnings={result.totalWarnings} bytes={result.totalSize}");
+            Debug.Log($"{profile} {result.result} errors={result.totalErrors} warnings={result.totalWarnings} bytes={result.totalSize}");
             if (result.result != BuildResult.Succeeded || result.totalErrors != 0
                 || !File.Exists(apk) || new FileInfo(apk).Length == 0)
-                throw new InvalidOperationException("No successful G4a APK build.");
+                throw new InvalidOperationException("No successful Android trial build.");
         }
     }
 }

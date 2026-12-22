@@ -379,3 +379,20 @@ bash tools/phase4/sign_once.sh "$A" "$D/trial-unsigned.apk" "$APK"
 ```
 
 การตรวจ APK อ่าน BuildSettings และ ResourceManager จากข้อมูลที่แพ็กจริง ตรวจลายเซ็น manifest, ABI, dependency และ alignment ทั้ง ZIP และ ELF การผ่าน G4a ยังต้องทดสอบ template และเกมบน ARM64 จริงตามแผนข้อ 4.3 เปิดโหมดเครื่องบินก่อนเปิดครั้งแรก ตรวจเมนู การเปลี่ยนหน้า Tutorial เสียง การพักและกลับเข้าเกม รวมถึง New Game จนถึงหน้าบาร์
+
+### ชุดทดลองเข้าผับ (ฉาก 0–8)
+
+ใช้โปรเจกต์ที่เตรียมด้วย `--trial` ตามวิธีข้างต้นและผ่าน RunSceneAudit แล้ว ชุดนี้เพิ่ม Room110BarInterior ต่อท้าย 8 ฉากแรก ใช้ชื่อ Larry ARM64 Bar และ ID `local.larry.reloaded.arm64.bar` เพื่อให้ติดตั้งข้าง G4a ได้แม้ใช้กุญแจทดลองคนละตัว เซฟและการตั้งค่าจะเริ่มใหม่เฉพาะในแอปนี้
+
+```bash
+run_trial_editor -executeMethod Larry.Editor.TrialBuild.Bar -logFile "$D/bar.log"
+grep -q '^Bar Succeeded errors=0 ' "$D/bar.log"
+APK="$D/Larry-ARM64-Bar-1.50-449.apk"
+bash tools/phase4/sign_once.sh "$A" "$D/bar-unsigned.apk" "$APK"
+.venv/bin/python tools/phase4/verify_trial.py "$APK" "$A" "$SCENES" "$CATALOG" \
+  "$D/project/code-import-plan.json" --bar --cert-sha256 "$(cat "$APK.cert-sha256")"
+```
+
+ตัวเลือก `--bar` ตรวจ ID และลำดับ 9 ฉาก อ่านการอ้างอิงสคริปต์ เสียง วัสดุ และ shader จากฉากหน้าผับและในผับ ตรวจชื่อปลายทางในข้อมูลสคริปต์ประตูที่เปิดใช้งานทั้งสองทิศทาง ผลนี้ยังยืนยันการเดินจริงไม่ได้
+
+บนมือถือให้ติดตั้งแยก เปิดโหมดเครื่องบินก่อนเปิดแอปครั้งแรก ทดสอบเลื่อนหน้า Tutorial และกลับเมนู แล้วเล่น New Game จนถึงหน้าผับ ใช้รูปขาแตะประตู เมื่อเข้าผับให้ลองใช้รูปมือแตะเก้าอี้เพื่อคุยกับ Lefty ตรวจเสียง ลองสลับแอปแล้วกลับมา และเดินออกทางด้านล่างกลับหน้าผับ ฉากถัดไป เช่น โถงทางเดินและเครื่องสล็อต ยังอยู่นอกชุดนี้

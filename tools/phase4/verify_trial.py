@@ -1,4 +1,4 @@
-"""Read-only checks of a signed, single-file G4a APK. Requires UnityPy and Unity AndroidPlayer."""
+"""Read-only checks of a signed, single-file G4a or bar trial APK. Requires UnityPy and Unity AndroidPlayer."""
 import argparse
 import collections
 import hashlib
@@ -30,10 +30,11 @@ def run(*command):
     return subprocess.check_output(command, text=True)
 
 
-def manifest(xml):
+def manifest(xml, *, bar=False):
+    package = PACKAGE + ".bar" if bar else PACKAGE
     root = ET.fromstring(xml)
     sdk = root.find("uses-sdk")
-    require(root.get("package") == PACKAGE and root.get(NS + "versionName") == "1.50"
+    require(root.get("package") == package and root.get(NS + "versionName") == "1.50"
             and root.get(NS + "versionCode") == "449", "wrong identity or version")
     require(sdk.get(NS + "minSdkVersion") == "31" and sdk.get(NS + "targetSdkVersion") == "36",
             "unexpected SDK range")
@@ -49,10 +50,10 @@ def manifest(xml):
     require(launchers[0].get(NS + "screenOrientation") in {"0", "6", "11", "landscape", "sensorLandscape",
                                                           "userLandscape"}, "expected landscape")
     for provider in app.findall("provider"):
-        require(all(a.startswith(PACKAGE + ".") for a in provider.get(NS + "authorities", "").split(";")),
+        require(all(a.startswith(package + ".") for a in provider.get(NS + "authorities", "").split(";")),
                 "foreign provider authority")
     permissions = {node.get(NS + "name") for node in root if node.tag.startswith("uses-permission")}
-    allowed = {PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    allowed = {package + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
                "android.permission.ACCESS_NETWORK_STATE"}
     require(permissions <= allowed, f"unexpected permissions {permissions - allowed}")
     print("launcher", launchers[0].get(NS + "name"), "permissions", sorted(permissions))
@@ -115,16 +116,69 @@ def check_objects(z, manager):
     print(len(required), "resource files resolved,", clips, "audio clips")
 
 
-def content(z, scenes, catalog, plan):
+def check_bar(z):
+    """Follow Unity 6 scene references in the actual APK, independent of the editor inventory."""
+    tables = {}
+
+    def resolve(obj, ref, kind):
+        require(ref.m_PathID and 0 <= ref.m_FileID <= len(obj.assets_file.externals),
+                f"invalid {kind} reference")
+        if ref.m_FileID == 0:
+            name = "local file"
+            target = obj.assets_file.objects.get(ref.m_PathID)
+        else:
+            name = obj.assets_file.externals[ref.m_FileID - 1].path
+            if name not in tables:
+                env = UnityPy.load(read_data(z, name))
+                tables[name] = {o.path_id: o for o in env.objects}
+            target = tables[name].get(ref.m_PathID)
+        require(target and target.type.name == kind, f"missing {kind} in {name}")
+        return target
+
+    for index, door, destination, required in [
+        (7, "Door", b"Room110BarInterior", {"FromBarInterior", "BarExteriorBG", "Au_100_BarExterior"}),
+        (8, "BarExterior", b"Room100BarExterior", {"LeftyScript", "BarStools", "BarInteriorBG", "Au_110_BarInt"}),
+    ]:
+        data = read_data(z, f"level{index}")
+        objects = UnityPy.load(data).objects
+        names = {o.read().m_Name for o in objects if o.type.name == "GameObject"}
+        require((required | {"WalkArea"}) <= names, f"missing bar objects in level{index}")
+        counts = collections.Counter()
+        destinations = 0
+        for obj in objects:
+            if obj.type.name == "MonoBehaviour":
+                # Only decode the common header. Player scripts append custom serialized fields.
+                component = obj.read(check_read=False)
+                resolve(obj, component.m_Script, "MonoScript")
+                if component.m_Enabled and destination in obj.get_raw_data():
+                    if component.m_GameObject.deref().read().m_Name == door:
+                        destinations += 1
+                counts["scripts"] += 1
+            elif obj.type.name == "AudioSource":
+                resolve(obj, obj.read().m_Resource, "AudioClip")
+                counts["clips"] += 1
+            elif obj.type.name == "MeshRenderer":
+                for ref in obj.read().m_Materials:
+                    material = resolve(obj, ref, "Material")
+                    resolve(material, material.read().m_Shader, "Shader")
+                    counts["materials"] += 1
+        require(destinations and counts["clips"] and counts["materials"], f"incomplete level{index}")
+        print(f"level{index}", len(names), "object names", dict(counts), destinations, "enabled door scripts naming the destination")
+
+
+def content(z, scenes, catalog, plan, *, bar=False):
     env = UnityPy.load(read_data(z, "globalgamemanagers"))
     settings, = [o.read() for o in env.objects if o.type.name == "BuildSettings"]
     manager, = [o for o in env.objects if o.type.name == "ResourceManager"]
     resources = manager.read()
     expected = json.loads(scenes.read_text())
     require(len(expected) == 51 and [s["buildIndex"] for s in expected] == list(range(51)), "bad mapping")
-    require(settings.scenes == [s["originalPath"] for s in expected[:8]], "unexpected player scene list")
+    count = 9 if bar else 8
+    require(settings.scenes == [s["originalPath"] for s in expected[:count]], "unexpected player scene list")
     require(settings.m_GraphicsAPIs == [11] and settings.m_Version == "6000.3.28f1", "wrong renderer or Unity")
-    for i in range(8):
+    if bar:
+        check_bar(z)
+    for i in range(7 if bar else count):
         require(read_data(z, f"level{i}"), "empty scene")
     keys = {json.loads(row)["key"] for row in catalog.read_text().splitlines()}
     storefront = set(json.loads(plan.read_text())["excludedResources"])
@@ -144,6 +198,7 @@ def main():
     for key in ("apk", "android_player", "scenes", "catalog", "plan"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--cert-sha256", required=True)
+    parser.add_argument("--bar", action="store_true", help="require the separate nine-scene bar trial")
     args = parser.parse_args()
     apk = args.apk.resolve()
     sdk = args.android_player / "SDK"
@@ -155,13 +210,13 @@ def main():
             and re.findall(r"Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})", verified)
             == [args.cert_sha256.lower()], "signature or certificate mismatch")
     run(bt / "zipalign", "-c", "-P", "16", "4", apk)
-    manifest(run(sdk / "cmdline-tools/latest/bin/apkanalyzer", "manifest", "print", apk))
+    manifest(run(sdk / "cmdline-tools/latest/bin/apkanalyzer", "manifest", "print", apk), bar=args.bar)
     with zipfile.ZipFile(apk) as z:
         require(len(set(z.namelist())) == len(z.namelist()) and z.testzip() is None, "bad ZIP")
         require(not any(n.lower().endswith((".obb", ".aab", ".apk", ".apks")) for n in z.namelist()),
                 "nested payload")
         native(z, args.android_player / "NDK")
-        content(z, args.scenes, args.catalog, args.plan)
+        content(z, args.scenes, args.catalog, args.plan, bar=args.bar)
     with apk.open("rb") as stream:
         print(hashlib.file_digest(stream, "sha256").hexdigest(), apk.name)
 

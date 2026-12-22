@@ -73,6 +73,18 @@ class ArtifactTests(unittest.TestCase):
             with self.subTest(after=after), self.assertRaises(ValueError):
                 verify_trial.manifest(self.XML.replace(before, after))
 
+    def test_bar_is_a_separate_install_and_cannot_claim_the_trial_provider(self):
+        bar = self.XML.replace(verify_trial.PACKAGE, verify_trial.PACKAGE + ".bar")
+        verify_trial.manifest(bar, bar=True)
+        with self.assertRaises(ValueError):
+            verify_trial.manifest(bar)
+        with self.assertRaises(ValueError):
+            verify_trial.manifest(self.XML, bar=True)
+        conflicting = bar.replace("<application>", "<application>"
+                                  '<provider android:authorities="local.larry.reloaded.arm64.androidx-startup"/>')
+        with self.assertRaises(ValueError):
+            verify_trial.manifest(conflicting, bar=True)
+
     def test_unity_data_chunks_are_read_in_numeric_order(self):
         with zipfile.ZipFile(io.BytesIO(), "w") as archive:
             for i in reversed(range(12)):
