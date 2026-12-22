@@ -156,9 +156,10 @@ class PrepareCodeProbeTests(unittest.TestCase):
             self.assertIn(navigation, plan["sourceFiles"])
             self.assertEqual((out / navigation).read_bytes(),
                              Path(__file__).with_name("SceneNavigation.cs").read_bytes())
-            audit = "Assets/Editor/NavigationAudit.cs"
-            self.assertNotIn(audit, plan["sourceFiles"])
-            self.assertEqual((out / audit).read_bytes(), Path(__file__).with_name("NavigationAudit.cs").read_bytes())
+            for script in ("NavigationAudit.cs", "PlayerSplash.cs"):
+                editor_file = "Assets/Editor/" + script
+                self.assertNotIn(editor_file, plan["sourceFiles"])
+                self.assertEqual((out / editor_file).read_bytes(), Path(__file__).with_name(script).read_bytes())
             self.assertEqual((project / ALLEY).read_bytes(), ALLEY_YAML)
             self.assertEqual((out / ALLEY).read_bytes(),
                              ALLEY_YAML.replace(b"m_Enabled: 1", b"m_Enabled: 0", 1))

@@ -124,6 +124,9 @@ def prepare(source, out, trial):
     edits = {path: transform((source / path).read_text()) for path, transform in rules.items()}
     scenes = clean_scenes(source)
     shutil.copytree(source, out)
+    # Refresh the shared Editor hook even when staging a G3 export made before it existed.
+    splash = Path(__file__).resolve().parents[1] / "phase3/PlayerSplash.cs"
+    shutil.copy2(splash, out / "Assets/Editor/PlayerSplash.cs")
     for path, data in scenes.items():
         (out / path).write_bytes(data)
     for path, text in edits.items():

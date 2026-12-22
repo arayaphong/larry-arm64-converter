@@ -195,6 +195,8 @@ unshare -Urn sh -c 'ip link set lo up && exec "$@"' sh "$EDITOR" \
 
 ### ตรวจฉากครบชุดโดยไม่บันทึกฉากที่กู้คืน
 
+ก่อนบิลด์ทุกครั้ง Unity จะเรียก [PlayerSplash.cs](tools/phase3/PlayerSplash.cs) ใน `Assets/Editor` เพื่อปิดหน้าจอ Unity ด้วย `PlayerSettings.SplashScreen.show = false` ทั้ง Linux และ Android ทุกโปรไฟล์ โดยคงฉากเปิดของเกมไว้ สคริปต์เฟส 3 ติดตั้งไฟล์นี้ในโปรเจกต์ที่สร้างใหม่ และ `prepare_player.py` ในเฟส 4 จะใส่ให้ด้วยเมื่อใช้โปรเจกต์ G3 รุ่นเก่า ต้องบิลด์ใหม่จึงจะเห็นผล
+
 หลัง code import ผ่าน ให้รัน scene audit บนสำเนาแยกเท่านั้น การตรวจนี้ตั้ง build index ให้ตรง manifest เดิม เปิดฉากทั้ง 51 แบบ additive ตรวจจำนวน GameObject และ missing MonoBehaviours แล้วปิดแต่ละฉากโดยทิ้งการเปลี่ยนแปลงในหน่วยความจำ:
 
 ตรวจเพิ่มว่า `achievementDismissButtonReady` เป็นจริง เพื่อยืนยันว่าพรีแฟบแจ้งความสำเร็จไม่มีสคริปต์ขาดและปุ่มปิดยังผูกกับเมธอดเดิม

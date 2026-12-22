@@ -42,6 +42,7 @@
 !/tools/phase3/test_social_scenes.py
 !/tools/phase3/SceneNavigation.cs
 !/tools/phase3/NavigationAudit.cs
+!/tools/phase3/PlayerSplash.cs
 !/tools/phase3/shader_repair.py
 !/tools/phase3/test_shader_repair.py
 !/tools/phase3/Arc.cginc

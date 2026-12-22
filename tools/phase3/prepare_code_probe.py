@@ -342,7 +342,8 @@ def prepare(source_project, export, syntax_overlay, out):
         changed = clean_scenes(assets, removed)
         plan["cleanedScenesAndPrefabs"] = sorted(map(str, changed))
         shutil.copy2(editor_probe, staging / "Assets/Editor/AssetProbe.cs")
-        shutil.copy2(Path(__file__).with_name("NavigationAudit.cs"), assets / "Editor/NavigationAudit.cs")
+        for script in ("NavigationAudit.cs", "PlayerSplash.cs"):
+            shutil.copy2(Path(__file__).with_name(script), assets / "Editor" / script)
         (staging / navigation).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(__file__).with_name(navigation.name), staging / navigation)
         for relative, chosen, meta in source_plan:
