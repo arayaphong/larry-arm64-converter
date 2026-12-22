@@ -9,7 +9,8 @@ from compile_probe import (
     UNITY_GENERATED_ASSEMBLY_INFO, UNITY_GENERATED_ASSEMBLY_INFO_CONTENTS,
 )
 from prepare_code_probe import (
-    check_removed_services, defer_thug_agent, exclude_storefront, prepare, restore_scene_materials,
+    check_removed_services, defer_thug_agent, exclude_storefront, prepare, resolve_mesh_names,
+    restore_scene_materials,
 )
 
 
@@ -209,6 +210,35 @@ class PrepareCodeProbeTests(unittest.TestCase):
                              "guid: audit-tool\n")
             with self.assertRaises(FileExistsError):
                 prepare(project, export, overlay, out)
+
+    def test_case_collisions_keep_both_meshes_and_their_guids(self):
+        with TemporaryDirectory() as work:
+            assets = Path(work)
+            folder = assets / "Mesh"
+            folder.mkdir()
+            for stem in ("cloud1", "Cloud1", "Streetlamp", "StreetLamp", "cloud2"):
+                for ext in (".asset", ".asset.meta"):
+                    (folder / (stem + ext)).write_text(stem + ext)
+            self.assertEqual(resolve_mesh_names(assets), {
+                "cloud1.asset": "cloud1_legacy.asset", "Streetlamp.asset": "Streetlamp_legacy.asset",
+            })
+            for file in folder.iterdir():
+                self.assertEqual(file.read_text(), file.name.replace("_legacy", ""))
+            self.assertEqual(len({p.name.lower() for p in folder.iterdir()}), 10)
+            self.assertEqual(resolve_mesh_names(assets), {})
+
+    def test_mesh_rename_never_overwrites_an_existing_meta(self):
+        with TemporaryDirectory() as work:
+            folder = Path(work) / "Mesh"
+            folder.mkdir()
+            for name in ("cloud1", "Cloud1", "cloud2", "Cloud2"):
+                (folder / f"{name}.asset").touch()
+                (folder / f"{name}.asset.meta").touch()
+            (folder / "cloud2_legacy.asset.meta").write_text("keep")
+            with self.assertRaisesRegex(ValueError, "cloud2"):
+                resolve_mesh_names(folder.parent)
+            self.assertEqual((folder / "cloud2_legacy.asset.meta").read_text(), "keep")
+            self.assertTrue((folder / "cloud1.asset").exists())
 
     def test_storefront_rejects_new_assets_or_bound_scripts_before_removal(self):
         with TemporaryDirectory() as work:

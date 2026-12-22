@@ -120,6 +120,7 @@ internal static class LegacySyntax
             Rewrite(Game, "VerbOverrideBase", 1, QualifyNavMeshAgent);
             Rewrite(Game, "MainMenu", 18, RemoveMenuSharing);
             Rewrite(Game, "TutorialScene", 3, GuardOptionalNarration);
+            Rewrite(Game, "SaveLoadMenu", 6, UploadSaveThumbnail);
             Rewrite(Game, "GameVariables", 1, PreservePlayerSession);
             Rewrite(Game, "GameMenu", 1, (root, cls) => Remove(root,
                 cls.DescendantNodes().OfType<ExpressionStatementSyntax>().Where(s =>
@@ -409,6 +410,30 @@ internal static class LegacySyntax
             [fade] = fade.WithCondition(SyntaxFactory.ParseExpression("m_VoiceOver != null && " + fade.Condition)),
         };
         return (root.ReplaceNodes(edits.Keys, (statement, _) => edits[statement].WithTriviaFrom(statement)), edits.Count);
+    }
+
+    private static (CompilationUnitSyntax, int) UploadSaveThumbnail(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        var body = cls.Members.OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "SaveWithImage").Body!;
+        var locals = body.Statements.OfType<LocalDeclarationStatementSyntax>()
+            .Where(s => s.Declaration.Variables.Single().Identifier.ValueText is "imgPath" or "www").ToArray();
+        var updated = body.RemoveNodes(locals, SyntaxRemoveOptions.KeepNoTrivia)!;
+        var reloads = updated.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Where(e => e.ToString() == "www.textureNonReadable").ToArray();
+        if (locals.Length != 2 || reloads.Length != 2)
+            throw new InvalidDataException("Unexpected save thumbnail reloads.");
+
+        // ReadPixels updates CPU memory. Upload before the list draws this texture,
+        // and keep the same image for both new and overwritten slots.
+        updated = updated.ReplaceNodes(reloads, (e, _) => SyntaxFactory.IdentifierName("saveImage").WithTriviaFrom(e));
+        var read = updated.Statements.Single(s => SyntaxFactory.AreEquivalent(s,
+            SyntaxFactory.ParseStatement("saveImage.ReadPixels(new Rect(0f, 0f, Screen.width, Screen.height), 0, 0);")));
+        updated = updated.WithStatements(updated.Statements.ReplaceRange(read, new StatementSyntax[] {
+                SyntaxFactory.ParseStatement("saveImage.ReadPixels(new Rect(0f, 0f, rt.width, rt.height), 0, 0);").WithTriviaFrom(read),
+                SyntaxFactory.ParseStatement("saveImage.Apply(false);").WithTriviaFrom(read)
+            }));
+        return (root.ReplaceNode(body, updated), 2 + locals.Length + reloads.Length);
     }
 
     private static (CompilationUnitSyntax, int) PreservePlayerSession(CompilationUnitSyntax root, ClassDeclarationSyntax cls)

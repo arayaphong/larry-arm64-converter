@@ -51,6 +51,27 @@ def exclude_storefront(assets):
     return guids
 
 
+def resolve_mesh_names(assets):
+    """Keep both meshes when Unity compares their paths case-insensitively."""
+    folder = assets / "Mesh"
+    moves = {}
+    for name, other in (("cloud1", "Cloud1"), ("cloud2", "Cloud2"), ("Streetlamp", "StreetLamp")):
+        source = folder / f"{name}.asset"
+        sibling = folder / f"{other}.asset"
+        if not source.exists() or not sibling.exists():
+            continue
+        target = folder / f"{name}_legacy.asset"
+        if (source.samefile(sibling) or not source.with_suffix(".asset.meta").is_file()
+                or not sibling.with_suffix(".asset.meta").is_file()
+                or target.exists() or target.with_suffix(".asset.meta").exists()):
+            raise ValueError(f"Cannot safely disambiguate {source.name} and {sibling.name}")
+        moves[source] = target
+    for source, target in moves.items():
+        source.rename(target)
+        source.with_suffix(".asset.meta").rename(target.with_suffix(".asset.meta"))
+    return {src.name: dst.name for src, dst in moves.items()}
+
+
 def restore_scene_tags(project, export):
     """Restore tags needed by the menu, player, and exterior click handlers."""
     relative = Path("ProjectSettings/TagManager.asset")
@@ -314,6 +335,7 @@ def prepare(source_project, export, syntax_overlay, out):
         for folder in ("ProjectSettings", "Packages", "Assets"):
             shutil.copytree(source_project / folder, staging / folder)
         assets = staging / "Assets"
+        plan["renamedMeshes"] = resolve_mesh_names(assets)
         restore_scene_tags(staging, export)
         restore_scene_materials(assets)
         removed = removed_script_guids(export) | clean_assets(assets)
