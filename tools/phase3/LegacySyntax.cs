@@ -59,7 +59,7 @@ internal static class LegacySyntax
                     }), members.Length);
                 });
 
-            Rewrite(Firstpass, "UIManager", 2, RestorePointerInput);
+            Rewrite(Firstpass, "UIManager", 4, RestorePointerInput);
             Rewrite(Firstpass, "SpriteRoot", 3, DetachSharedMesh);
             Rewrite(Firstpass, "SpriteText", 3, DetachSharedMesh);
             RewriteFile(Firstpass + "/UniShare", "PlatformType", 2, root =>
@@ -118,6 +118,7 @@ internal static class LegacySyntax
             Rewrite(Game, "VerbOverrideBase", 1, QualifyNavMeshAgent);
             Rewrite(Game, "MainMenu", 18, RemoveMenuSharing);
             Rewrite(Game, "TutorialScene", 3, GuardOptionalNarration);
+            Rewrite(Game, "GameVariables", 1, PreservePlayerSession);
             Rewrite(Game, "GameMenu", 1, (root, cls) => Remove(root,
                 cls.DescendantNodes().OfType<ExpressionStatementSyntax>().Where(s =>
                     s.Expression is InvocationExpressionSyntax call && call.Expression.ToString() == "PlayerPrefs.SetInt"
@@ -408,10 +409,28 @@ internal static class LegacySyntax
         return (root.ReplaceNodes(edits.Keys, (statement, _) => edits[statement].WithTriviaFrom(statement)), edits.Count);
     }
 
+    private static (CompilationUnitSyntax, int) PreservePlayerSession(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
+    {
+        var defaults = cls.Members.OfType<MethodDeclarationSyntax>()
+            .Single(m => m.Identifier.ValueText == "MakeDefaultVariableList");
+        var preference = SyntaxFactory.ParseExpression("PlayerPrefs.GetString(\"GameIsBought\") == \"true\"");
+        var read = defaults.Body!.Statements.OfType<IfStatementSyntax>()
+            .Single(s => SyntaxFactory.AreEquivalent(s.Condition, preference));
+        if (!SyntaxFactory.AreEquivalent(read.Statement, SyntaxFactory.ParseStatement(
+                "{ GameManager.GetInstance().LoadGamePurchase(true); }")) ||
+            !SyntaxFactory.AreEquivalent(read.Else?.Statement, SyntaxFactory.ParseStatement(
+                "{ GameManager.GetInstance().LoadGamePurchase(false); }")))
+            throw new InvalidDataException("Unexpected startup preference handling in GameVariables.");
+
+        // Mirror the active session without overwriting it from local preferences.
+        var session = SyntaxFactory.ParseStatement(
+            "UpdateString(eGameVariable.GameIsBougth, GameManager.GetInstance().IsGamePurchased().ToString().ToLowerInvariant());");
+        return (root.ReplaceNode(read, session.WithTriviaFrom(read)), 1);
+    }
+
     private static (CompilationUnitSyntax, int) RestorePointerInput(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
     {
-        // The Android assembly's mixed poller reads touches only. Select the existing
-        // mouse path before Awake allocates pointer slots and binds the poller.
+        // The mixed poller only reads touches. Select a poller before allocating slots.
         var methods = cls.Members.OfType<MethodDeclarationSyntax>();
         var poller = methods.Single(m => m.Identifier.ValueText == "PollMouseAndTouchpad");
         if (!SyntaxFactory.AreEquivalent(poller.Body, SyntaxFactory.ParseStatement("{ PollTouchpad(); }")))
@@ -421,10 +440,21 @@ internal static class LegacySyntax
         var original = SyntaxFactory.ParseStatement(
             "if (pointerType == POINTER_TYPE.AUTO_TOUCHPAD && !Application.isEditor) { pointerType = POINTER_TYPE.TOUCHPAD; }");
         var selection = awake.Body!.Statements.Single(s => SyntaxFactory.AreEquivalent(s, original));
-        var fallback = SyntaxFactory.ParseStatement(
-            "if (pointerType == POINTER_TYPE.AUTO_TOUCHPAD && Application.isEditor && !Input.touchSupported)\n" +
-            "\t\t{\n\t\t\tpointerType = POINTER_TYPE.MOUSE;\n\t\t}");
-        var updated = root.InsertNodesBefore(selection, new[] { fallback.WithTriviaFrom(selection) });
+        // Desktops can report touch support without a touchscreen. Handhelds
+        // can also report a mouse when emulating clicks from touch input.
+        var automatic = SyntaxFactory.ParseStatement(
+            "if (pointerType == POINTER_TYPE.AUTO_TOUCHPAD)\n" +
+            "\t\t{\n\t\t\tbool useTouch = Input.touchSupported && (!Input.mousePresent || SystemInfo.deviceType == DeviceType.Handheld);\n" +
+            "\t\t\tpointerType = useTouch ? POINTER_TYPE.TOUCHPAD : POINTER_TYPE.MOUSE;\n\t\t}");
+        var updated = root.ReplaceNode(selection, automatic.WithTriviaFrom(selection));
+
+        // Opening and polling the keyboard must use the same capability check.
+        var keyboardGuards = updated.DescendantNodes().OfType<IfStatementSyntax>()
+            .Where(s => s.Condition.ToString() == "!Application.isEditor" &&
+                s.Statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == "iKeyboard"))
+            .Select(s => s.Condition).ToArray();
+        updated = updated.ReplaceNodes(keyboardGuards, (guard, _) =>
+            SyntaxFactory.ParseExpression("TouchScreenKeyboard.isSupported").WithTriviaFrom(guard));
 
         // Menus such as Lefty's slide in after pausing time. No physics step
         // will move their colliders into place before the next pointer raycast.
@@ -433,7 +463,7 @@ internal static class LegacySyntax
         var dispatch = update.DescendantNodes().OfType<ExpressionStatementSyntax>()
             .Single(s => s.Expression.ToString() == "DispatchInput()");
         var sync = SyntaxFactory.ParseStatement("if (Time.timeScale == 0f) { Physics.SyncTransforms(); }");
-        return (updated.InsertNodesBefore(dispatch, new[] { sync.WithTriviaFrom(dispatch) }), 2);
+        return (updated.InsertNodesBefore(dispatch, new[] { sync.WithTriviaFrom(dispatch) }), 2 + keyboardGuards.Length);
     }
 
     private static (CompilationUnitSyntax, int) QualifyNavMeshAgent(CompilationUnitSyntax root, ClassDeclarationSyntax cls)
