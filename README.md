@@ -96,11 +96,15 @@ done
 
 ### G2c: patch GameManager ตามคำขอ
 
-หลัง G2b ระบุไฟล์ `GameManager.cs` ในโปรเจกต์ที่ต้องการแก้:
+เมื่อ G2b ผ่านแล้ว ให้ใช้ `GameManager.cs` ในรากโปรเจกต์ `EXPORT` ที่จะส่งต่อให้เฟส 3 โดยตรง ตัวอย่างนี้ใช้ผลรอบ A ตามขั้นตอนด้านบน หากรันใน sandbox ให้เปิดสิทธิ์เขียนเฉพาะไฟล์เดิมและตรวจผลจากภายนอกหลังจบคำสั่ง ห้ามย้ายไฟล์ไปทดสอบในโฟลเดอร์ชั่วคราวแล้วทิ้งผล
 
 ```bash
-python3 tools/phase2/patch_game_manager.py --input /path/to/GameManager.cs
+EXPORT="$PWD/.work/g2b-a-repaired/raw/ExportedProject"
+.venv/bin/python -B tools/phase2/patch_game_manager.py \
+  --input "$EXPORT/Assets/Scripts/Assembly-CSharp/GameManager.cs"
 ```
+
+เก็บชุดส่งออกดิบและรอบ B ไว้เทียบกับผลก่อน G2c การตรวจ G2b ซ้ำหลังแก้ไฟล์รอบ A จะพบความต่างที่ตั้งใจไว้
 
 ตัวสคริปต์ตรวจบรรทัด 230 ก่อนแทน `b` ด้วย `true` แล้วเขียนทับไฟล์ที่ระบุโดยตรง ไม่สร้างไฟล์ใหม่ ไม่เปลี่ยนผลตรวจ G2b **การแก้นี้บังคับสถานะซื้อใน GameManager เป็นจริงแม้ `b` เป็น false** แต่บรรทัดถัดไปยังส่งค่า `b` เดิมให้ GameVariables จึงอาจมีสถานะไม่ตรงกัน การทำ patch สำเร็จไม่ใช่หลักฐานว่าการตรวจสิทธิ์หรือเกมทำงานถูกต้อง
 
