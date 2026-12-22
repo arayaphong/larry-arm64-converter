@@ -94,6 +94,16 @@ done
 
 ใช้โฟลเดอร์ใหม่ทุกครั้ง เก็บทั้ง raw export สำเนาและรายงานไว้นอก Git ดู `repair.json` สำหรับสิ่งที่คืนจากต้นฉบับ, `g2b.json` สำหรับเกณฑ์ผ่านแยกข้อ, `export-map.jsonl` สำหรับ source → target และ `resource-keys.jsonl` สำหรับผลตรวจคีย์จาก ResourceManager ตัวตรวจเทียบผลซ้ำโดยแทน GUID ด้วย path ปลายทางที่ไม่กำกวมและไม่นับ `timeCreated` ใน `.meta` แต่ไม่ตัดความต่างของฟิลด์เกม `NOT_PASSED` คืน exit code 1 แม้ export แล้วและเขียนรายงานสำเร็จ
 
+### G2c: patch GameManager ตามคำขอ
+
+หลัง G2b ใช้ไฟล์ `GameManager.cs` ที่กู้แล้วเป็น input และระบุ output ใหม่ในพื้นที่ส่วนตัว:
+
+```bash
+python3 tools/phase2/patch_game_manager.py --input /path/to/GameManager.cs --out /private/path/GameManager.cs
+```
+
+ตัวสคริปต์ตรวจบรรทัด 230 ก่อนแทน `b` ด้วย `true` และไม่เขียนทับไฟล์เดิมหรือ output ที่มีอยู่ ต้องนำไฟล์ผลลัพธ์ไปใช้ในสำเนาโปรเจกต์เอง ไม่เปลี่ยนผลตรวจ G2b **การแก้นี้บังคับสถานะซื้อใน GameManager เป็นจริงแม้ `b` เป็น false** แต่บรรทัดถัดไปยังส่งค่า `b` เดิมให้ GameVariables จึงอาจมีสถานะไม่ตรงกัน การทำ patch สำเร็จไม่ใช่หลักฐานว่าการตรวจสิทธิ์หรือเกมทำงานถูกต้อง
+
 ## เริ่มเฟส 3: ตรวจ Editor และเตรียม prefab
 
 เปิดใช้งานไลเซนส์ Unity Editor `6000.3.28f1` ให้รัน batch ได้ก่อน ตรวจด้วยโปรเจกต์เปล่า ไม่ใช้โปรเจกต์เกมตรวจไลเซนส์ ถ้าพบ `No valid Unity Editor license found` ให้เปิดใช้งานผ่าน Unity Hub หรือ Unity CLI ตามสิทธิ์ของบัญชี แล้วรันโปรเจกต์เปล่าซ้ำก่อน import

@@ -270,6 +270,10 @@ curl --fail --max-time 3600 -i --data-urlencode "Path=$EXPORT" --data-urlencode 
 - **Audio/Resources:** คืนคีย์จาก ResourceManager ครบ 7,022 รายการ รวมช่องว่างท้ายชื่อ MP3 โดยไม่เปลี่ยน bytes หรือ GUID ยังต้องทดสอบ key ที่ประกอบตอนรัน และตรวจ Resources prefab นอกกราฟตัวอย่าง 1 ไฟล์ที่มี local file ID ซ้ำก่อนนำเข้า
 - **Code:** ตรวจไฟล์ source/DLL กับ type และ method จาก REA แยกไฟล์ที่พบ marker `NotImplementedException` ไปตรวจว่าเป็น logic เดิมหรือ stub จาก decompiler ตรวจ `.cs` ที่ AssetRipper ไม่เขียน `.meta` แยกจาก `m_Script` ที่อ้าง GUID จริง ห้ามเปลี่ยน GUID ที่ถูกอ้างแล้ว
 
+### G2c — patch GameManager ตามคำขอ
+
+หลัง G2b ใช้ `tools/phase2/patch_game_manager.py` ตรวจบรรทัด 230 และเขียนสำเนาที่แทน `b` ด้วย `true` โดยไม่แก้ต้นฉบับ ดูคำสั่งใน [README](README.md#g2c-patch-gamemanager-ตามคำขอ) ขั้นนี้เป็นข้อยกเว้นเฉพาะตามคำขอ ไม่ใช่การยืนยันสิทธิ์: สถานะซื้อใน GameManager จะเป็นจริงเสมอเมื่อเรียกเมธอดนี้ ขณะที่ GameVariables ยังรับ `b` เดิม การ patch สำเร็จไม่ยืนยันผล runtime หรือเปลี่ยนผล G2b
+
 ## เฟส 3 — ย้ายเข้า Unity 6 และพิสูจน์การเล่นใน Editor
 
 **เข้า:** raw export และสำเนาที่ตรวจ G2b แล้ว, ตาราง mapping และ baseline · **ออก:** template เปล่า, กฎ migration, `compatibility.json`, `editor-audit.json`, `playmode-results.json`

@@ -20,8 +20,10 @@
 !/tools/phase2/export_project.py
 !/tools/phase2/audit_export.py
 !/tools/phase2/repair_export.py
+!/tools/phase2/patch_game_manager.py
 !/tools/phase2/requirements.txt
 !/tools/phase2/test_index_assets.py
+!/tools/phase2/test_patch_game_manager.py
 !/tools/phase3/
 /tools/phase3/*
 !/tools/phase3/repair_prefab.py
